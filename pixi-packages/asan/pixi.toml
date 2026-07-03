@@ -24,9 +24,5 @@ python.git = "https://github.com/lucascolley/cpython"
 python.subdirectory = "Tools/pixi-packages"
 python.rev = "8b5b0c29797cf88d78ef014916a5e5a5d51bbf95"
 
-# python_abi.git = "https://github.com/lucascolley/cpython"
-# python_abi.subdirectory = "Tools/pixi-packages"
-# python_abi.rev = "8b5b0c29797cf88d78ef014916a5e5a5d51bbf95"
-
 meson-python = "*"
 cython = "*"
