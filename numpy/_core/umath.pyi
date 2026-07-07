@@ -12,6 +12,7 @@ from typing import (
     Self,
     TypedDict,
     Unpack,
+    final,
     overload,
     override,
     type_check_only,
@@ -26,7 +27,6 @@ from numpy import (
     add,
     arctan2,
     bitwise_and,
-    bitwise_count,
     bitwise_or,
     bitwise_xor,
     conj,
@@ -34,39 +34,27 @@ from numpy import (
     divide,
     divmod,
     e,
-    equal,
     euler_gamma,
     float_power,
     floor_divide,
     fmax,
     fmin,
     fmod,
-    frexp,
     frompyfunc,
     gcd,
-    greater,
-    greater_equal,
     heaviside,
     hypot,
     lcm,
-    ldexp,
     left_shift,
-    less,
-    less_equal,
     logaddexp,
     logaddexp2,
-    logical_and,
-    logical_or,
-    logical_xor,
     matmul,
     matvec,
     maximum,
     minimum,
     mod,
-    modf,
     multiply,
     nextafter,
-    not_equal,
     pi,
     power,
     remainder,
@@ -89,10 +77,12 @@ from numpy._typing import (
     _CharLike_co,
     _DTypeLike,
     _DTypeLikeBool,
+    _DTypeLikeObject,
     _FloatLike_co,
     _IntLike_co,
     _NestedSequence,
     _NumberLike_co,
+    _ScalarLike_co,
     _Shape,
 )
 from numpy._typing._array_like import _DualArrayLike
@@ -199,10 +189,13 @@ __all__ = [
 
 ###
 
-type _Array0D[ScalarT: np.generic] = np.ndarray[tuple[()], np.dtype[ScalarT]]
-type _Array1D[ScalarT: np.generic] = np.ndarray[tuple[int], np.dtype[ScalarT]]
-type _Array2D[ScalarT: np.generic] = np.ndarray[tuple[int, int], np.dtype[ScalarT]]
-type _Array3D[ScalarT: np.generic] = np.ndarray[tuple[int, int, int], np.dtype[ScalarT]]
+type _Array[ShapeT: _Shape, ScalarT: np.generic] = np.ndarray[ShapeT, np.dtype[ScalarT]]
+type _Array0D[ScalarT: np.generic] = _Array[tuple[()], ScalarT]
+type _Array1D[ScalarT: np.generic] = _Array[tuple[int], ScalarT]
+type _Array2D[ScalarT: np.generic] = _Array[tuple[int, int], ScalarT]
+type _Array3D[ScalarT: np.generic] = _Array[tuple[int, int, int], ScalarT]
+
+type _tuple2[T] = tuple[T, T]
 
 type _ErrKind = Literal["ignore", "warn", "raise", "call", "print", "log"]
 type _ErrCall = Callable[[str, int], Any] | SupportsWrite[str]
@@ -213,9 +206,17 @@ type _to_number = np.number | np.bool
 type _to_numeric = _to_number | np.timedelta64
 type _numeric = np.number | np.timedelta64
 type _time = np.datetime64 | np.timedelta64
+type _non_object = _to_number | _time | np.flexible  # np.generic - np.object_
+
+type _as_f64 = np.int64 | np.uint64 | np.int32 | np.uint32
+type _as_f32 = np.int16 | np.uint16
+type _as_f16 = np.int8 | np.uint8 | np.bool
 
 type _ArrayLikeNumericObj = _DualArrayLike[np.dtype[_numeric | np.object_], complex]
 type _ArrayLikeNumericObj_co = _DualArrayLike[np.dtype[_to_numeric | np.object_], complex]
+
+type _ArrayUnlikeObject = _DualArrayLike[np.dtype[_non_object] | np.dtypes.StringDType, complex | bytes | str]
+type _ScalarUnlikeObject = complex | bytes | str | np.generic  # bare `np.object_` don't exist
 
 @type_check_only
 class _ExtOjbDict(TypedDict, total=False):
@@ -227,14 +228,54 @@ class _ExtOjbDict(TypedDict, total=False):
     bufsize: int
 
 type _Signature1 = tuple[str | None, str | None] | str
+type _Signature2 = tuple[str | None, str | None, str | None] | str
+
+# TODO(@jorenham): make these `__array_ufunc__` protocols generic on `ufunc` so that
+# implementing types can structurally determine the signature of the calling `ufunc`.
 
 @type_check_only
 class _CanUfuncCall1[OutT](Protocol):
-    def __array_ufunc__(self, ufunc: np.ufunc, method: Literal["__call__"], /, *args: Any, **kwargs: Any) -> OutT: ...
+    def __array_ufunc__(self, ufunc: np.ufunc, method: Literal["__call__"], x: Self, /) -> OutT: ...
 
 @type_check_only
 class _CanUfuncAt1[IxT, OutT](Protocol):
     def __array_ufunc__(self, ufunc: np.ufunc, method: Literal["at"], a: Self, indices: IxT, /) -> OutT: ...
+
+@type_check_only
+class _CanUfuncCall2L[OtherT, OutT](Protocol):
+    def __array_ufunc__(self, ufunc: np.ufunc, method: Literal["__call__"], lhs: Self, rhs: OtherT, /) -> OutT: ...
+
+@type_check_only
+class _CanUfuncCall2R[OtherT, OutT](Protocol):
+    def __array_ufunc__(self, ufunc: np.ufunc, method: Literal["__call__"], lhs: OtherT, rhs: Self, /) -> OutT: ...
+
+@type_check_only
+class _CanUfuncOuterL[OtherT, OutT](Protocol):
+    def __array_ufunc__(self, ufunc: np.ufunc, method: Literal["outer"], lhs: Self, rhs: OtherT, /) -> OutT: ...
+
+@type_check_only
+class _CanUfuncOuterR[OtherT, OutT](Protocol):
+    def __array_ufunc__(self, ufunc: np.ufunc, method: Literal["outer"], lhs: OtherT, rhs: Self, /) -> OutT: ...
+
+@type_check_only
+class _CanUfuncAt2L[OtherT, IxT, OutT](Protocol):
+    def __array_ufunc__(self, ufunc: np.ufunc, method: Literal["at"], a: Self, indices: IxT, b: OtherT, /) -> OutT: ...
+
+@type_check_only
+class _CanUfuncAt2R[OtherT, IxT, OutT](Protocol):
+    def __array_ufunc__(self, ufunc: np.ufunc, method: Literal["at"], a: OtherT, indices: IxT, b: Self, /) -> OutT: ...
+
+@type_check_only
+class _CanUfuncAccumulate[OutT](Protocol):
+    def __array_ufunc__(self, ufunc: np.ufunc, method: Literal["accumulate"], a: Self, /) -> OutT: ...
+
+@type_check_only
+class _CanUfuncReduce[OutT](Protocol):
+    def __array_ufunc__(self, ufunc: np.ufunc, method: Literal["reduce"], a: Self, /) -> OutT: ...
+
+@type_check_only
+class _CanUfuncReduceAt[IxT, OutT](Protocol):
+    def __array_ufunc__(self, ufunc: np.ufunc, method: Literal["reduceat"], a: Self, indices: IxT, /) -> OutT: ...
 
 ###
 # ufunc specializations
@@ -250,6 +291,22 @@ class _Kwargs11(TypedDict, total=False):
     order: _OrderKACF  # = "K",
     subok: bool  # = True,
     signature: _Signature1
+
+@type_check_only
+class _Kwargs12(TypedDict, total=False):
+    where: _ArrayLikeBool_co  # = True
+    casting: _CastingKind  # = "same_kind"
+    order: _OrderKACF  # = "K",
+    subok: bool  # = True,
+    signature: _Signature2
+
+@type_check_only
+class _Kwargs21(TypedDict, total=False):
+    where: _ArrayLikeBool_co  # = True
+    casting: _CastingKind  # = "same_kind"
+    order: _OrderKACF  # = "K",
+    subok: bool  # = True,
+    signature: _Signature2
 
 _IdT_co = TypeVar("_IdT_co", covariant=True, default=None)
 
@@ -281,6 +338,59 @@ class _ufunc_11(np.ufunc, Generic[_IdT_co]):  # type: ignore[misc]
     @override
     def outer(self, A: Never, B: Never, /) -> Never: ...  # pyrefly:ignore[bad-override]
 
+@type_check_only
+class _ufunc_12(np.ufunc):  # type: ignore[misc]
+    @property
+    @override
+    def identity(self) -> None: ...
+    @property
+    @override
+    def nin(self) -> Literal[1]: ...
+    @property
+    @override
+    def nout(self) -> Literal[2]: ...
+    @property
+    @override
+    def nargs(self) -> Literal[3]: ...
+    @property
+    @override
+    def signature(self) -> None: ...
+
+    #
+    @final
+    @override
+    def at(self, a: Never, indices: Never, /) -> Never: ...  # pyrefly:ignore[bad-override]
+    @final
+    @override
+    def accumulate(self, array: Never, /) -> Never: ...  # pyrefly:ignore[bad-override]
+    @final
+    @override
+    def reduce(self, array: Never, /) -> Never: ...  # pyrefly:ignore[bad-override]
+    @final
+    @override
+    def reduceat(self, array: Never, /, indices: Never) -> Never: ...  # pyrefly:ignore[bad-override]
+    @final
+    @override
+    def outer(self, A: Never, B: Never, /) -> Never: ...  # pyrefly:ignore[bad-override]
+
+@type_check_only
+class _ufunc_21(np.ufunc, Generic[_IdT_co]):  # type: ignore[misc]
+    @property
+    @override
+    def identity(self) -> _IdT_co: ...
+    @property
+    @override
+    def nin(self) -> Literal[2]: ...
+    @property
+    @override
+    def nout(self) -> Literal[1]: ...
+    @property
+    @override
+    def nargs(self) -> Literal[3]: ...
+    @property
+    @override
+    def signature(self) -> None: ...
+
 # Mm => ?
 @type_check_only
 class _ufunc_11_m_b(_ufunc_11):  # type: ignore[misc]
@@ -288,13 +398,13 @@ class _ufunc_11_m_b(_ufunc_11):  # type: ignore[misc]
     @overload  # Nd, known shape
     def __call__[ShapeT: _Shape](
         self,
-        x: np.ndarray[ShapeT, np.dtype[_time]],
+        x: _Array[ShapeT, _time],
         /,
         *,
         out: EllipsisType | None = None,
         dtype: _DTypeLikeBool | None = None,
         **kwargs: Unpack[_Kwargs11],
-    ) -> np.ndarray[ShapeT, np.dtype[np.bool]]: ...
+    ) -> _Array[ShapeT, np.bool]: ...
     @overload  # scalar
     def __call__(
         self,
@@ -369,7 +479,7 @@ class _ufunc_11_m_b(_ufunc_11):  # type: ignore[misc]
     #
     @override
     @overload
-    def at(self, a: np.ndarray[_Shape, np.dtype[_time]], indices: _ArrayLikeInt, /) -> None: ...  # pyrefly:ignore[bad-override]
+    def at(self, a: npt.NDArray[_time], indices: _ArrayLikeInt, /) -> None: ...  # pyrefly:ignore[bad-override]
     @overload
     def at[IxT, OutT](self, a: _CanUfuncAt1[IxT, OutT], indices: IxT, /) -> OutT: ...
 
@@ -380,13 +490,13 @@ class _ufunc_11_f_b(_ufunc_11):  # type: ignore[misc]
     @overload  # Nd, known shape
     def __call__[ShapeT: _Shape](
         self,
-        x: np.ndarray[ShapeT, np.dtype[_to_floating]],
+        x: _Array[ShapeT, _to_floating],
         /,
         *,
         out: EllipsisType | None = None,
         dtype: _DTypeLikeBool | None = None,
         **kwargs: Unpack[_Kwargs11],
-    ) -> np.ndarray[ShapeT, np.dtype[np.bool]]: ...
+    ) -> _Array[ShapeT, np.bool]: ...
     @overload  # scalar
     def __call__(
         self,
@@ -461,7 +571,7 @@ class _ufunc_11_f_b(_ufunc_11):  # type: ignore[misc]
     #
     @override
     @overload
-    def at(self, a: np.ndarray[_Shape, np.dtype[np.floating]], indices: _ArrayLikeInt, /) -> None: ...  # pyrefly:ignore[bad-override]
+    def at(self, a: npt.NDArray[np.floating], indices: _ArrayLikeInt, /) -> None: ...  # pyrefly:ignore[bad-override]
     @overload
     def at[IxT, OutT](self, a: _CanUfuncAt1[IxT, OutT], indices: IxT, /) -> OutT: ...
 
@@ -472,13 +582,13 @@ class _ufunc_11_bifgcm_b(_ufunc_11):  # type: ignore[misc]
     @overload  # Nd, known shape
     def __call__[ShapeT: _Shape](
         self,
-        x: np.ndarray[ShapeT, np.dtype[_to_number | _time]],
+        x: _Array[ShapeT, _to_number | _time],
         /,
         *,
         out: EllipsisType | None = None,
         dtype: _DTypeLikeBool | None = None,
         **kwargs: Unpack[_Kwargs11],
-    ) -> np.ndarray[ShapeT, np.dtype[np.bool]]: ...
+    ) -> _Array[ShapeT, np.bool]: ...
     @overload  # scalar
     def __call__(
         self,
@@ -553,7 +663,7 @@ class _ufunc_11_bifgcm_b(_ufunc_11):  # type: ignore[misc]
     #
     @override
     @overload
-    def at(self, a: np.ndarray[_Shape, np.dtype[_to_number]], indices: _ArrayLikeInt, /) -> None: ...  # pyrefly:ignore[bad-override]
+    def at(self, a: npt.NDArray[_to_number], indices: _ArrayLikeInt, /) -> None: ...  # pyrefly:ignore[bad-override]
     @overload
     def at[IxT, OutT](self, a: _CanUfuncAt1[IxT, OutT], indices: IxT, /) -> OutT: ...
 
@@ -564,23 +674,23 @@ class _ufunc_11_bifgco_bo(_ufunc_11):  # type: ignore[misc]
     @overload  # Nd, known shape
     def __call__[ShapeT: _Shape](
         self,
-        x: np.ndarray[ShapeT, np.dtype[_to_number]],
+        x: _Array[ShapeT, _to_number],
         /,
         *,
         out: EllipsisType | None = None,
         dtype: _DTypeLikeBool | None = None,
         **kwargs: Unpack[_Kwargs11],
-    ) -> np.ndarray[ShapeT, np.dtype[np.bool]]: ...
+    ) -> _Array[ShapeT, np.bool]: ...
     @overload  # Nd object, known shape
     def __call__[ShapeT: _Shape](
         self,
-        x: np.ndarray[ShapeT, np.dtype[np.object_]],
+        x: _Array[ShapeT, np.object_],
         /,
         *,
         out: EllipsisType | None = None,
         dtype: _DTypeLikeBool | None = None,
         **kwargs: Unpack[_Kwargs11],
-    ) -> np.ndarray[ShapeT, np.dtype[np.object_]]: ...
+    ) -> _Array[ShapeT, np.object_]: ...
     @overload  # scalar
     def __call__(
         self,
@@ -655,7 +765,109 @@ class _ufunc_11_bifgco_bo(_ufunc_11):  # type: ignore[misc]
     #
     @override
     @overload
-    def at(self, a: np.ndarray[_Shape, np.dtype[_to_number | np.object_]], indices: _ArrayLikeInt, /) -> None: ...  # pyrefly:ignore[bad-override]
+    def at(self, a: npt.NDArray[_to_number | np.object_], indices: _ArrayLikeInt, /) -> None: ...  # pyrefly:ignore[bad-override]
+    @overload
+    def at[IxT, OutT](self, a: _CanUfuncAt1[IxT, OutT], indices: IxT, /) -> OutT: ...
+
+# bBhHiIlLqQO => BO, where bBhHiIlLqQ => B and O => O
+@type_check_only
+class _ufunc_11_io(_ufunc_11):  # type: ignore[misc]
+    @override
+    @overload  # Nd, known shape
+    def __call__[ShapeT: _Shape](
+        self,
+        x: _Array[ShapeT, _to_integer],
+        /,
+        *,
+        out: EllipsisType | None = None,
+        dtype: None = None,
+        **kwargs: Unpack[_Kwargs11],
+    ) -> _Array[ShapeT, np.uint8]: ...
+    @overload  # Nd object, known shape
+    def __call__[ShapeT: _Shape](
+        self,
+        x: _Array[ShapeT, np.object_],
+        /,
+        *,
+        out: EllipsisType | None = None,
+        dtype: None = None,
+        **kwargs: Unpack[_Kwargs11],
+    ) -> _Array[ShapeT, np.object_]: ...
+    @overload  # scalar
+    def __call__(
+        self,
+        x: int | _to_integer,
+        /,
+        *,
+        out: None = None,
+        dtype: None = None,
+        **kwargs: Unpack[_Kwargs11],
+    ) -> np.uint8: ...
+    @overload  # scalar, out=...
+    def __call__(
+        self,
+        x: int | _to_integer,
+        /,
+        *,
+        out: EllipsisType,
+        dtype: None = None,
+        **kwargs: Unpack[_Kwargs11],
+    ) -> _Array0D[np.uint8]: ...
+    @overload  # 1d
+    def __call__(
+        self,
+        x: Sequence[int | _to_integer],
+        /,
+        *,
+        out: EllipsisType | None = None,
+        dtype: None = None,
+        **kwargs: Unpack[_Kwargs11],
+    ) -> _Array1D[np.uint8]: ...
+    @overload  # 2d
+    def __call__(
+        self,
+        x: Sequence[Sequence[int | _to_integer]],
+        /,
+        *,
+        out: EllipsisType | None = None,
+        dtype: None = None,
+        **kwargs: Unpack[_Kwargs11],
+    ) -> _Array2D[np.uint8]: ...
+    @overload  # 3d
+    def __call__(
+        self,
+        x: Sequence[Sequence[Sequence[int | _to_integer]]],
+        /,
+        *,
+        out: EllipsisType | None = None,
+        dtype: None = None,
+        **kwargs: Unpack[_Kwargs11],
+    ) -> _Array3D[np.uint8]: ...
+    @overload  # out=<given>
+    def __call__[OutT: np.ndarray](
+        self,
+        x: _ArrayLikeInt_co,
+        /,
+        out: OutT,
+        *,
+        dtype: None = None,
+        **kwargs: Unpack[_Kwargs11],
+    ) -> OutT: ...
+    @overload  # x.__array_ufunc__(...) -> OutT
+    def __call__[OutT](
+        self,
+        x: _CanUfuncCall1[OutT],
+        /,
+        *,
+        out: object | None = None,
+        dtype: npt.DTypeLike | None = None,
+        **kwargs: Unpack[_Kwargs11],
+    ) -> OutT: ...
+
+    #
+    @override
+    @overload
+    def at(self, a: npt.NDArray[_to_integer], indices: _ArrayLikeInt, /) -> None: ...  # pyrefly:ignore[bad-override]
     @overload
     def at[IxT, OutT](self, a: _CanUfuncAt1[IxT, OutT], indices: IxT, /) -> OutT: ...
 
@@ -676,23 +888,63 @@ class _ufunc_11_f(_ufunc_11):  # type: ignore[misc]
     @overload  # Nd, +f64
     def __call__[ShapeT: _Shape](
         self,
-        x: np.ndarray[ShapeT, np.dtype[_to_integer]],
+        x: _Array[ShapeT, _as_f64],
         /,
         *,
         out: EllipsisType | None = None,
         dtype: None = None,
         **kwargs: Unpack[_Kwargs11],
-    ) -> np.ndarray[ShapeT, np.dtype[np.float64]]: ...
+    ) -> _Array[ShapeT, np.float64]: ...
+    @overload  # Nd, +f32
+    def __call__[ShapeT: _Shape](
+        self,
+        x: _Array[ShapeT, _as_f32],
+        /,
+        *,
+        out: EllipsisType | None = None,
+        dtype: None = None,
+        **kwargs: Unpack[_Kwargs11],
+    ) -> _Array[ShapeT, np.float32]: ...
+    @overload  # Nd, +f16
+    def __call__[ShapeT: _Shape](
+        self,
+        x: _Array[ShapeT, _as_f16],
+        /,
+        *,
+        out: EllipsisType | None = None,
+        dtype: None = None,
+        **kwargs: Unpack[_Kwargs11],
+    ) -> _Array[ShapeT, np.float16]: ...
     @overload  # scalar, float | +f64
     def __call__(
         self,
-        x: float | _to_integer,
+        x: float | _as_f64,
         /,
         *,
         out: None = None,
         dtype: None = None,
         **kwargs: Unpack[_Kwargs11],
     ) -> np.float64: ...
+    @overload  # scalar, +f32
+    def __call__(
+        self,
+        x: _as_f32,
+        /,
+        *,
+        out: None = None,
+        dtype: None = None,
+        **kwargs: Unpack[_Kwargs11],
+    ) -> np.float32: ...
+    @overload  # scalar, +f16
+    def __call__(
+        self,
+        x: _as_f16,
+        /,
+        *,
+        out: None = None,
+        dtype: None = None,
+        **kwargs: Unpack[_Kwargs11],
+    ) -> np.float16: ...
     @overload  # 1d, +float
     def __call__(
         self,
@@ -726,23 +978,23 @@ class _ufunc_11_f(_ufunc_11):  # type: ignore[misc]
     @overload  # Nd, dtype=<known>
     def __call__[ShapeT: _Shape, ScalarT: np.floating](
         self,
-        x: np.ndarray[ShapeT, np.dtype[_to_floating]],
+        x: _Array[ShapeT, _to_floating],
         /,
         *,
         out: EllipsisType | None = None,
         dtype: _DTypeLike[ScalarT],
         **kwargs: Unpack[_Kwargs11],
-    ) -> np.ndarray[ShapeT, np.dtype[ScalarT]]: ...
+    ) -> _Array[ShapeT, ScalarT]: ...
     @overload  # Nd, dtype=<unknown>
     def __call__[ShapeT: _Shape](
         self,
-        x: np.ndarray[ShapeT, np.dtype[_to_floating]],
+        x: _Array[ShapeT, _to_floating],
         /,
         *,
         out: EllipsisType | None = None,
         dtype: npt.DTypeLike,
         **kwargs: Unpack[_Kwargs11],
-    ) -> np.ndarray[ShapeT]: ...
+    ) -> _Array[ShapeT, Any]: ...
     @overload  # Nd, dtype=<known>
     def __call__[ScalarT: np.floating](
         self,
@@ -828,23 +1080,63 @@ class _ufunc_11_fo(_ufunc_11):  # type: ignore[misc]
     @overload  # Nd, +f64
     def __call__[ShapeT: _Shape](
         self,
-        x: np.ndarray[ShapeT, np.dtype[np.integer | np.bool]],
+        x: _Array[ShapeT, _as_f64],
         /,
         *,
         out: EllipsisType | None = None,
         dtype: None = None,
         **kwargs: Unpack[_Kwargs11],
-    ) -> np.ndarray[ShapeT, np.dtype[np.float64]]: ...
+    ) -> _Array[ShapeT, np.float64]: ...
+    @overload  # Nd, +f32
+    def __call__[ShapeT: _Shape](
+        self,
+        x: _Array[ShapeT, _as_f32],
+        /,
+        *,
+        out: EllipsisType | None = None,
+        dtype: None = None,
+        **kwargs: Unpack[_Kwargs11],
+    ) -> _Array[ShapeT, np.float32]: ...
+    @overload  # Nd, +f16
+    def __call__[ShapeT: _Shape](
+        self,
+        x: _Array[ShapeT, _as_f16],
+        /,
+        *,
+        out: EllipsisType | None = None,
+        dtype: None = None,
+        **kwargs: Unpack[_Kwargs11],
+    ) -> _Array[ShapeT, np.float16]: ...
     @overload  # scalar, float | +f64
     def __call__(
         self,
-        x: float | np.integer | np.bool,
+        x: float | _as_f64,
         /,
         *,
         out: None = None,
         dtype: None = None,
         **kwargs: Unpack[_Kwargs11],
     ) -> np.float64: ...
+    @overload  # scalar, +f32
+    def __call__(
+        self,
+        x: _as_f32,
+        /,
+        *,
+        out: None = None,
+        dtype: None = None,
+        **kwargs: Unpack[_Kwargs11],
+    ) -> np.float32: ...
+    @overload  # scalar, +f16
+    def __call__(
+        self,
+        x: _as_f16,
+        /,
+        *,
+        out: None = None,
+        dtype: None = None,
+        **kwargs: Unpack[_Kwargs11],
+    ) -> np.float16: ...
     @overload  # 1d, +float
     def __call__(
         self,
@@ -878,23 +1170,23 @@ class _ufunc_11_fo(_ufunc_11):  # type: ignore[misc]
     @overload  # Nd, dtype=<known>
     def __call__[ShapeT: _Shape, ScalarT: np.floating](
         self,
-        x: np.ndarray[ShapeT, np.dtype[_to_floating | np.object_]],
+        x: _Array[ShapeT, _to_floating | np.object_],
         /,
         *,
         out: EllipsisType | None = None,
         dtype: _DTypeLike[ScalarT],
         **kwargs: Unpack[_Kwargs11],
-    ) -> np.ndarray[ShapeT, np.dtype[ScalarT]]: ...
+    ) -> _Array[ShapeT, ScalarT]: ...
     @overload  # Nd, dtype=<unknown>
     def __call__[ShapeT: _Shape](
         self,
-        x: np.ndarray[ShapeT, np.dtype[_to_floating | np.object_]],
+        x: _Array[ShapeT, _to_floating | np.object_],
         /,
         *,
         out: EllipsisType | None = None,
         dtype: npt.DTypeLike,
         **kwargs: Unpack[_Kwargs11],
-    ) -> np.ndarray[ShapeT]: ...
+    ) -> _Array[ShapeT, Any]: ...
     @overload  # Nd, dtype=<known>
     def __call__[ScalarT: np.floating | np.object_](
         self,
@@ -914,7 +1206,7 @@ class _ufunc_11_fo(_ufunc_11):  # type: ignore[misc]
         out: EllipsisType | None = None,
         dtype: npt.DTypeLike,
         **kwargs: Unpack[_Kwargs11],
-    ) -> np.ndarray: ...
+    ) -> npt.NDArray[Any]: ...
     @overload  # ?d, dtype=<known>
     def __call__[ScalarT: np.floating | np.object_](
         self,
@@ -980,23 +1272,63 @@ class _ufunc_11_fco(_ufunc_11):  # type: ignore[misc]
     @overload  # Nd, +f64
     def __call__[ShapeT: _Shape](
         self,
-        x: np.ndarray[ShapeT, np.dtype[np.integer | np.bool]],
+        x: _Array[ShapeT, _as_f64],
         /,
         *,
         out: EllipsisType | None = None,
         dtype: None = None,
         **kwargs: Unpack[_Kwargs11],
-    ) -> np.ndarray[ShapeT, np.dtype[np.float64]]: ...
+    ) -> _Array[ShapeT, np.float64]: ...
+    @overload  # Nd, +f32
+    def __call__[ShapeT: _Shape](
+        self,
+        x: _Array[ShapeT, _as_f32],
+        /,
+        *,
+        out: EllipsisType | None = None,
+        dtype: None = None,
+        **kwargs: Unpack[_Kwargs11],
+    ) -> _Array[ShapeT, np.float32]: ...
+    @overload  # Nd, +f16
+    def __call__[ShapeT: _Shape](
+        self,
+        x: _Array[ShapeT, _as_f16],
+        /,
+        *,
+        out: EllipsisType | None = None,
+        dtype: None = None,
+        **kwargs: Unpack[_Kwargs11],
+    ) -> _Array[ShapeT, np.float16]: ...
     @overload  # scalar, float | +f64
     def __call__(
         self,
-        x: float | np.integer | np.bool,
+        x: float | _as_f64,
         /,
         *,
         out: None = None,
         dtype: None = None,
         **kwargs: Unpack[_Kwargs11],
     ) -> np.float64: ...
+    @overload  # scalar, +f32
+    def __call__(
+        self,
+        x: _as_f32,
+        /,
+        *,
+        out: None = None,
+        dtype: None = None,
+        **kwargs: Unpack[_Kwargs11],
+    ) -> np.float32: ...
+    @overload  # scalar, +f16
+    def __call__(
+        self,
+        x: _as_f16,
+        /,
+        *,
+        out: None = None,
+        dtype: None = None,
+        **kwargs: Unpack[_Kwargs11],
+    ) -> np.float16: ...
     @overload  # 1d, +float
     def __call__(
         self,
@@ -1060,23 +1392,23 @@ class _ufunc_11_fco(_ufunc_11):  # type: ignore[misc]
     @overload  # Nd, dtype=<known>
     def __call__[ShapeT: _Shape, ScalarT: np.inexact](
         self,
-        x: np.ndarray[ShapeT, np.dtype[np.number | np.bool | np.object_]],
+        x: _Array[ShapeT, np.number | np.bool | np.object_],
         /,
         *,
         out: EllipsisType | None = None,
         dtype: _DTypeLike[ScalarT],
         **kwargs: Unpack[_Kwargs11],
-    ) -> np.ndarray[ShapeT, np.dtype[ScalarT]]: ...
+    ) -> _Array[ShapeT, ScalarT]: ...
     @overload  # Nd, dtype=<unknown>
     def __call__[ShapeT: _Shape](
         self,
-        x: np.ndarray[ShapeT, np.dtype[np.number | np.bool | np.object_]],
+        x: _Array[ShapeT, np.number | np.bool | np.object_],
         /,
         *,
         out: EllipsisType | None = None,
         dtype: npt.DTypeLike,
         **kwargs: Unpack[_Kwargs11],
-    ) -> np.ndarray[ShapeT]: ...
+    ) -> _Array[ShapeT, Any]: ...
     @overload  # Nd, dtype=<known>
     def __call__[ScalarT: np.inexact | np.object_](
         self,
@@ -1162,13 +1494,13 @@ class _ufunc_11_ifco(_ufunc_11):  # type: ignore[misc]
     @overload  # Nd, bool->i8
     def __call__[ShapeT: _Shape](
         self,
-        x: np.ndarray[ShapeT, np.dtype[np.bool]],
+        x: _Array[ShapeT, np.bool],
         /,
         *,
         out: EllipsisType | None = None,
         dtype: None = None,
         **kwargs: Unpack[_Kwargs11],
-    ) -> np.ndarray[ShapeT, np.dtype[np.int8]]: ...
+    ) -> _Array[ShapeT, np.int8]: ...
     @overload  # scalar, bool->i8
     def __call__(
         self,
@@ -1302,23 +1634,23 @@ class _ufunc_11_ifco(_ufunc_11):  # type: ignore[misc]
     @overload  # Nd, dtype=<known>
     def __call__[ShapeT: _Shape, ScalarT: np.number | np.object_](
         self,
-        x: np.ndarray[ShapeT, np.dtype[_to_number | np.object_]],
+        x: _Array[ShapeT, _to_number | np.object_],
         /,
         *,
         out: EllipsisType | None = None,
         dtype: _DTypeLike[ScalarT],
         **kwargs: Unpack[_Kwargs11],
-    ) -> np.ndarray[ShapeT, np.dtype[ScalarT]]: ...
+    ) -> _Array[ShapeT, ScalarT]: ...
     @overload  # Nd, dtype=<unknown>
     def __call__[ShapeT: _Shape](
         self,
-        x: np.ndarray[ShapeT, np.dtype[_to_number | np.object_]],
+        x: _Array[ShapeT, _to_number | np.object_],
         /,
         *,
         out: EllipsisType | None = None,
         dtype: npt.DTypeLike,
         **kwargs: Unpack[_Kwargs11],
-    ) -> np.ndarray[ShapeT]: ...
+    ) -> _Array[ShapeT, Any]: ...
     @overload  # Nd, dtype=<known>
     def __call__[ScalarT: np.number | np.object_](
         self,
@@ -1404,13 +1736,13 @@ class _ufunc_11_ifcmo_ifco(_ufunc_11):  # type: ignore[misc]
     @overload  # Nd, timedelta64
     def __call__[ShapeT: _Shape](
         self,
-        x: np.ndarray[ShapeT, np.dtype[np.timedelta64]],
+        x: _Array[ShapeT, np.timedelta64],
         /,
         *,
         out: EllipsisType | None = None,
         dtype: None = None,
         **kwargs: Unpack[_Kwargs11],
-    ) -> np.ndarray[ShapeT, np.dtype[np.float64]]: ...
+    ) -> _Array[ShapeT, np.float64]: ...
     @overload  # scalar, int
     def __call__(
         self,
@@ -1524,23 +1856,23 @@ class _ufunc_11_ifcmo_ifco(_ufunc_11):  # type: ignore[misc]
     @overload  # Nd, dtype=<known>
     def __call__[ShapeT: _Shape, ScalarT: np.number | np.object_](
         self,
-        x: np.ndarray[ShapeT, np.dtype[_numeric | np.object_]],
+        x: _Array[ShapeT, _numeric | np.object_],
         /,
         *,
         out: EllipsisType | None = None,
         dtype: _DTypeLike[ScalarT],
         **kwargs: Unpack[_Kwargs11],
-    ) -> np.ndarray[ShapeT, np.dtype[ScalarT]]: ...
+    ) -> _Array[ShapeT, ScalarT]: ...
     @overload  # Nd, dtype=<unknown>
     def __call__[ShapeT: _Shape](
         self,
-        x: np.ndarray[ShapeT, np.dtype[_numeric | np.object_]],
+        x: _Array[ShapeT, _numeric | np.object_],
         /,
         *,
         out: EllipsisType | None = None,
         dtype: npt.DTypeLike,
         **kwargs: Unpack[_Kwargs11],
-    ) -> np.ndarray[ShapeT]: ...
+    ) -> _Array[ShapeT, Any]: ...
     @overload  # Nd, dtype=<known>
     def __call__[ScalarT: np.number | np.object_](
         self,
@@ -1726,23 +2058,23 @@ class _ufunc_11_ifcmo(_ufunc_11):  # type: ignore[misc]
     @overload  # Nd, dtype=<known>
     def __call__[ShapeT: _Shape, ScalarT: _numeric | np.object_](
         self,
-        x: np.ndarray[ShapeT, np.dtype[_numeric | np.object_]],
+        x: _Array[ShapeT, _numeric | np.object_],
         /,
         *,
         out: EllipsisType | None = None,
         dtype: _DTypeLike[ScalarT],
         **kwargs: Unpack[_Kwargs11],
-    ) -> np.ndarray[ShapeT, np.dtype[ScalarT]]: ...
+    ) -> _Array[ShapeT, ScalarT]: ...
     @overload  # Nd, dtype=<unknown>
     def __call__[ShapeT: _Shape](
         self,
-        x: np.ndarray[ShapeT, np.dtype[_numeric | np.object_]],
+        x: _Array[ShapeT, _numeric | np.object_],
         /,
         *,
         out: EllipsisType | None = None,
         dtype: npt.DTypeLike,
         **kwargs: Unpack[_Kwargs11],
-    ) -> np.ndarray[ShapeT]: ...
+    ) -> _Array[ShapeT, Any]: ...
     @overload  # Nd, dtype=<known>
     def __call__[ScalarT: _numeric | np.object_](
         self,
@@ -1918,23 +2250,23 @@ class _ufunc_11_bio(_ufunc_11):  # type: ignore[misc]
     @overload  # Nd, dtype=<known>
     def __call__[ShapeT: _Shape, ScalarT: _to_integer | np.object_](
         self,
-        x: np.ndarray[ShapeT, np.dtype[_to_integer | np.object_]],
+        x: _Array[ShapeT, _to_integer | np.object_],
         /,
         *,
         out: EllipsisType | None = None,
         dtype: _DTypeLike[ScalarT],
         **kwargs: Unpack[_Kwargs11],
-    ) -> np.ndarray[ShapeT, np.dtype[ScalarT]]: ...
+    ) -> _Array[ShapeT, ScalarT]: ...
     @overload  # Nd, dtype=<unknown>
     def __call__[ShapeT: _Shape](
         self,
-        x: np.ndarray[ShapeT, np.dtype[_to_integer | np.object_]],
+        x: _Array[ShapeT, _to_integer | np.object_],
         /,
         *,
         out: EllipsisType | None = None,
         dtype: npt.DTypeLike,
         **kwargs: Unpack[_Kwargs11],
-    ) -> np.ndarray[ShapeT]: ...
+    ) -> _Array[ShapeT, Any]: ...
     @overload  # Nd, dtype=<known>
     def __call__[ScalarT: _to_integer | np.object_](
         self,
@@ -2140,23 +2472,23 @@ class _ufunc_11_bifo(_ufunc_11):  # type: ignore[misc]
     @overload  # Nd, dtype=<known>
     def __call__[ShapeT: _Shape, ScalarT: _to_floating | np.object_](
         self,
-        x: np.ndarray[ShapeT, np.dtype[_to_floating | np.object_]],
+        x: _Array[ShapeT, _to_floating | np.object_],
         /,
         *,
         out: EllipsisType | None = None,
         dtype: _DTypeLike[ScalarT],
         **kwargs: Unpack[_Kwargs11],
-    ) -> np.ndarray[ShapeT, np.dtype[ScalarT]]: ...
+    ) -> _Array[ShapeT, ScalarT]: ...
     @overload  # Nd, dtype=<unknown>
     def __call__[ShapeT: _Shape](
         self,
-        x: np.ndarray[ShapeT, np.dtype[_to_floating | np.object_]],
+        x: _Array[ShapeT, _to_floating | np.object_],
         /,
         *,
         out: EllipsisType | None = None,
         dtype: npt.DTypeLike,
         **kwargs: Unpack[_Kwargs11],
-    ) -> np.ndarray[ShapeT]: ...
+    ) -> _Array[ShapeT, Any]: ...
     @overload  # Nd, dtype=<known>
     def __call__[ScalarT: _to_floating | np.object_](
         self,
@@ -2242,33 +2574,33 @@ class _ufunc_11_bifcmo(_ufunc_11):  # type: ignore[misc]
     @overload  # Nd, c128 -> f64
     def __call__[ShapeT: _Shape](
         self,
-        x: np.ndarray[ShapeT, np.dtype[np.complex128]],
+        x: _Array[ShapeT, np.complex128],
         /,
         *,
         out: None = None,
         dtype: None = None,
         **kwargs: Unpack[_Kwargs11],
-    ) -> np.ndarray[ShapeT, np.dtype[np.float64]]: ...
+    ) -> _Array[ShapeT, np.float64]: ...
     @overload  # Nd, c64 -> f32
     def __call__[ShapeT: _Shape](
         self,
-        x: np.ndarray[ShapeT, np.dtype[np.complex64]],
+        x: _Array[ShapeT, np.complex64],
         /,
         *,
         out: None = None,
         dtype: None = None,
         **kwargs: Unpack[_Kwargs11],
-    ) -> np.ndarray[ShapeT, np.dtype[np.float32]]: ...
+    ) -> _Array[ShapeT, np.float32]: ...
     @overload  # Nd, c160 -> f80
     def __call__[ShapeT: _Shape](
         self,
-        x: np.ndarray[ShapeT, np.dtype[np.clongdouble]],
+        x: _Array[ShapeT, np.clongdouble],
         /,
         *,
         out: None = None,
         dtype: None = None,
         **kwargs: Unpack[_Kwargs11],
-    ) -> np.ndarray[ShapeT, np.dtype[np.longdouble]]: ...
+    ) -> _Array[ShapeT, np.longdouble]: ...
     @overload  # scalar, c128 -> f64
     def __call__(
         self,
@@ -2422,23 +2754,23 @@ class _ufunc_11_bifcmo(_ufunc_11):  # type: ignore[misc]
     @overload  # Nd, dtype=<known>
     def __call__[ShapeT: _Shape, ScalarT: _to_floating | np.timedelta64 | np.object_](
         self,
-        x: np.ndarray[ShapeT, np.dtype[_to_numeric]],
+        x: _Array[ShapeT, _to_numeric],
         /,
         *,
         out: EllipsisType | None = None,
         dtype: _DTypeLike[ScalarT],
         **kwargs: Unpack[_Kwargs11],
-    ) -> np.ndarray[ShapeT, np.dtype[ScalarT]]: ...
+    ) -> _Array[ShapeT, ScalarT]: ...
     @overload  # Nd, dtype=<unknown>
     def __call__[ShapeT: _Shape](
         self,
-        x: np.ndarray[ShapeT, np.dtype[_to_numeric | np.object_]],
+        x: _Array[ShapeT, _to_numeric | np.object_],
         /,
         *,
         out: EllipsisType | None = None,
         dtype: npt.DTypeLike,
         **kwargs: Unpack[_Kwargs11],
-    ) -> np.ndarray[ShapeT]: ...
+    ) -> _Array[ShapeT, Any]: ...
     @overload  # Nd, dtype=<known>
     def __call__[ScalarT: _to_floating | np.object_](
         self,
@@ -2520,7 +2852,7 @@ class _ufunc_11_ut_b(_ufunc_11[Literal[False]]):  # type: ignore[misc]
         out: EllipsisType | None = None,
         dtype: _DTypeLikeBool | None = None,
         **kwargs: Unpack[_Kwargs11],
-    ) -> np.ndarray[ShapeT, np.dtype[np.bool]]: ...
+    ) -> _Array[ShapeT, np.bool]: ...
     @overload  # scalar
     def __call__(
         self,
@@ -2612,7 +2944,7 @@ class _ufunc_11_sut_b(_ufunc_11[Literal[False]]):  # type: ignore[misc]
         out: EllipsisType | None = None,
         dtype: _DTypeLikeBool | None = None,
         **kwargs: Unpack[_Kwargs11],
-    ) -> np.ndarray[ShapeT, np.dtype[np.bool]]: ...
+    ) -> _Array[ShapeT, np.bool]: ...
     @overload  # scalar
     def __call__(
         self,
@@ -2704,7 +3036,7 @@ class _ufunc_11_sut_i(_ufunc_11[Literal[0]]):  # type: ignore[misc]
         out: EllipsisType | None = None,
         dtype: _DTypeLikeBool | None = None,
         **kwargs: Unpack[_Kwargs11],
-    ) -> np.ndarray[ShapeT, np.dtype[np.int_]]: ...
+    ) -> _Array[ShapeT, np.int_]: ...
     @overload  # scalar
     def __call__(
         self,
@@ -2784,7 +3116,6 @@ class _ufunc_11_sut_i(_ufunc_11[Literal[0]]):  # type: ignore[misc]
     def at[IxT, OutT](self, a: _CanUfuncAt1[IxT, OutT], indices: IxT, /) -> OutT: ...
 
 isnat: Final[_ufunc_11_m_b] = ...
-
 signbit: Final[_ufunc_11_f_b] = ...
 
 isfinite: Final[_ufunc_11_bifgcm_b] = ...
@@ -2792,6 +3123,8 @@ isinf: Final[_ufunc_11_bifgcm_b] = ...
 isnan: Final[_ufunc_11_bifgcm_b] = ...  # TODO: StringDType[?] support
 
 logical_not: Final[_ufunc_11_bifgco_bo] = ...
+
+bitwise_count: Final[_ufunc_11_io] = ...
 
 spacing: Final[_ufunc_11_f] = ...
 
@@ -2853,6 +3186,1801 @@ istitle: Final[_ufunc_11_sut_b] = ...
 isupper: Final[_ufunc_11_sut_b] = ...
 
 str_len: Final[_ufunc_11_sut_i] = ...
+
+# efdg => (efdg, i)
+@type_check_only
+class _ufunc_12_frexp(_ufunc_12):  # type: ignore[misc]
+    @override
+    @overload  # Nd, known dtype
+    def __call__[ShapeT: _Shape, DTypeT: np.dtype[np.floating]](
+        self,
+        x: np.ndarray[ShapeT, DTypeT],
+        /,
+        *,
+        out: EllipsisType | None = None,
+        dtype: None = None,
+        **kwargs: Unpack[_Kwargs12],
+    ) -> tuple[np.ndarray[ShapeT, DTypeT], _Array[ShapeT, np.int32]]: ...
+    @overload  # Nd, +f64
+    def __call__[ShapeT: _Shape](
+        self,
+        x: _Array[ShapeT, _as_f64],
+        /,
+        *,
+        out: EllipsisType | None = None,
+        dtype: None = None,
+        **kwargs: Unpack[_Kwargs12],
+    ) -> tuple[_Array[ShapeT, np.float64], _Array[ShapeT, np.int32]]: ...
+    @overload  # Nd, +f32
+    def __call__[ShapeT: _Shape](
+        self,
+        x: _Array[ShapeT, _as_f32],
+        /,
+        *,
+        out: EllipsisType | None = None,
+        dtype: None = None,
+        **kwargs: Unpack[_Kwargs12],
+    ) -> tuple[_Array[ShapeT, np.float32], _Array[ShapeT, np.int32]]: ...
+    @overload  # Nd, +f16
+    def __call__[ShapeT: _Shape](
+        self,
+        x: _Array[ShapeT, _as_f16],
+        /,
+        *,
+        out: EllipsisType | None = None,
+        dtype: None = None,
+        **kwargs: Unpack[_Kwargs12],
+    ) -> tuple[_Array[ShapeT, np.float16], _Array[ShapeT, np.int32]]: ...
+    @overload  # scalar, known dtype
+    def __call__[ScalarT: np.floating](
+        self,
+        x: ScalarT,
+        /,
+        *,
+        out: None = None,
+        dtype: None = None,
+        **kwargs: Unpack[_Kwargs12],
+    ) -> tuple[ScalarT, np.int32]: ...
+    @overload  # scalar, float | +f64
+    def __call__(
+        self,
+        x: float | _as_f64,
+        /,
+        *,
+        out: None = None,
+        dtype: None = None,
+        **kwargs: Unpack[_Kwargs12],
+    ) -> tuple[np.float64, np.int32]: ...
+    @overload  # scalar, +f32
+    def __call__(
+        self,
+        x: _as_f32,
+        /,
+        *,
+        out: None = None,
+        dtype: None = None,
+        **kwargs: Unpack[_Kwargs12],
+    ) -> tuple[np.float32, np.int32]: ...
+    @overload  # scalar, +f16
+    def __call__(
+        self,
+        x: _as_f16,
+        /,
+        *,
+        out: None = None,
+        dtype: None = None,
+        **kwargs: Unpack[_Kwargs12],
+    ) -> tuple[np.float16, np.int32]: ...
+    @overload  # 1d, +float
+    def __call__(
+        self,
+        x: Sequence[float],
+        /,
+        *,
+        out: EllipsisType | None = None,
+        dtype: None = None,
+        **kwargs: Unpack[_Kwargs12],
+    ) -> tuple[_Array1D[np.float64], _Array1D[np.int32]]: ...
+    @overload  # 2d, +float
+    def __call__(
+        self,
+        x: Sequence[Sequence[float]],
+        /,
+        *,
+        out: EllipsisType | None = None,
+        dtype: None = None,
+        **kwargs: Unpack[_Kwargs12],
+    ) -> tuple[_Array2D[np.float64], _Array2D[np.int32]]: ...
+    @overload  # ?d, unknown dtype
+    def __call__(
+        self,
+        x: _ArrayLikeFloat_co,
+        /,
+        *,
+        out: EllipsisType | None = None,
+        dtype: None = None,
+        **kwargs: Unpack[_Kwargs12],
+    ) -> _tuple2[Any]: ...
+    @overload  # out=<given>
+    def __call__[OutT1: np.ndarray, OutT2: np.ndarray](
+        self,
+        x: _ArrayLikeFloat_co,
+        /,
+        out: tuple[OutT1, OutT2],
+        *,
+        dtype: None = None,
+        **kwargs: Unpack[_Kwargs12],
+    ) -> tuple[OutT1, OutT2]: ...
+    @overload  # out=<given>
+    def __call__[OutT](
+        self,
+        x: _CanUfuncCall1[OutT],
+        /,
+        out: object | None = None,
+        *,
+        dtype: npt.DTypeLike | None = None,
+        **kwargs: Unpack[_Kwargs12],
+    ) -> OutT: ...
+
+# efdg => (efdg, efdg)
+@type_check_only
+class _ufunc_12_modf(_ufunc_12):  # type: ignore[misc]
+    @override
+    @overload  # known shape, known scalar/array
+    def __call__[T: np.floating | npt.NDArray[np.floating]](
+        self,
+        x: T,
+        /,
+        *,
+        out: EllipsisType | None = None,
+        dtype: None = None,
+        **kwargs: Unpack[_Kwargs12],
+    ) -> _tuple2[T]: ...
+    @overload  # Nd, +f64
+    def __call__[ShapeT: _Shape](
+        self,
+        x: _Array[ShapeT, _as_f64],
+        /,
+        *,
+        out: EllipsisType | None = None,
+        dtype: None = None,
+        **kwargs: Unpack[_Kwargs12],
+    ) -> _tuple2[_Array[ShapeT, np.float64]]: ...
+    @overload  # Nd, +f32
+    def __call__[ShapeT: _Shape](
+        self,
+        x: _Array[ShapeT, _as_f32],
+        /,
+        *,
+        out: EllipsisType | None = None,
+        dtype: None = None,
+        **kwargs: Unpack[_Kwargs12],
+    ) -> _tuple2[_Array[ShapeT, np.float32]]: ...
+    @overload  # Nd, +f16
+    def __call__[ShapeT: _Shape](
+        self,
+        x: _Array[ShapeT, _as_f16],
+        /,
+        *,
+        out: EllipsisType | None = None,
+        dtype: None = None,
+        **kwargs: Unpack[_Kwargs12],
+    ) -> _tuple2[_Array[ShapeT, np.float16]]: ...
+    @overload  # scalar, float | +f64
+    def __call__(
+        self,
+        x: float | _as_f64,
+        /,
+        *,
+        out: None = None,
+        dtype: None = None,
+        **kwargs: Unpack[_Kwargs12],
+    ) -> _tuple2[np.float64]: ...
+    @overload  # scalar, +f32
+    def __call__(
+        self,
+        x: _as_f32,
+        /,
+        *,
+        out: None = None,
+        dtype: None = None,
+        **kwargs: Unpack[_Kwargs12],
+    ) -> _tuple2[np.float32]: ...
+    @overload  # scalar, +f16
+    def __call__(
+        self,
+        x: _as_f16,
+        /,
+        *,
+        out: None = None,
+        dtype: None = None,
+        **kwargs: Unpack[_Kwargs12],
+    ) -> _tuple2[np.float16]: ...
+    @overload  # 1d, +float
+    def __call__(
+        self,
+        x: Sequence[float],
+        /,
+        *,
+        out: EllipsisType | None = None,
+        dtype: None = None,
+        **kwargs: Unpack[_Kwargs12],
+    ) -> _tuple2[_Array1D[np.float64]]: ...
+    @overload  # 2d, +float
+    def __call__(
+        self,
+        x: Sequence[Sequence[float]],
+        /,
+        *,
+        out: EllipsisType | None = None,
+        dtype: None = None,
+        **kwargs: Unpack[_Kwargs12],
+    ) -> _tuple2[_Array2D[np.float64]]: ...
+    @overload  # scalar, dtype=<known>
+    def __call__[ScalarT: np.floating](
+        self,
+        x: _FloatLike_co,
+        /,
+        *,
+        out: None = None,
+        dtype: _DTypeLike[ScalarT],
+        **kwargs: Unpack[_Kwargs11],
+    ) -> _tuple2[ScalarT]: ...
+    @overload  # Nd, dtype=<known>
+    def __call__[ShapeT: _Shape, ScalarT: np.floating](
+        self,
+        x: _Array[ShapeT, _to_floating],
+        /,
+        *,
+        out: EllipsisType | None = None,
+        dtype: _DTypeLike[ScalarT],
+        **kwargs: Unpack[_Kwargs12],
+    ) -> _tuple2[_Array[ShapeT, ScalarT]]: ...
+    @overload  # Nd, dtype=<unknown>
+    def __call__[ShapeT: _Shape](
+        self,
+        x: _Array[ShapeT, _to_floating],
+        /,
+        *,
+        out: EllipsisType | None = None,
+        dtype: npt.DTypeLike,
+        **kwargs: Unpack[_Kwargs12],
+    ) -> _tuple2[_Array[ShapeT, Any]]: ...
+    @overload  # Nd, dtype=<known>
+    def __call__[ScalarT: np.floating](
+        self,
+        x: _NestedSequence[float],
+        /,
+        *,
+        out: EllipsisType | None = None,
+        dtype: _DTypeLike[ScalarT],
+        **kwargs: Unpack[_Kwargs12],
+    ) -> _tuple2[npt.NDArray[ScalarT]]: ...
+    @overload  # Nd, dtype=<unknown>
+    def __call__(
+        self,
+        x: _NestedSequence[float],
+        /,
+        *,
+        out: EllipsisType | None = None,
+        dtype: npt.DTypeLike,
+        **kwargs: Unpack[_Kwargs12],
+    ) -> _tuple2[np.ndarray]: ...
+    @overload  # ?d, dtype=<known>
+    def __call__[ScalarT: np.floating](
+        self,
+        x: _ArrayLikeFloat_co,
+        /,
+        *,
+        out: EllipsisType | None = None,
+        dtype: _DTypeLike[ScalarT],
+        **kwargs: Unpack[_Kwargs12],
+    ) -> _tuple2[npt.NDArray[ScalarT] | Any]: ...  # `| Any` because of overlap
+    @overload  # ?d, dtype=<unknown>
+    def __call__(
+        self,
+        x: _ArrayLikeFloat_co,
+        /,
+        *,
+        out: EllipsisType | None = None,
+        dtype: npt.DTypeLike | None = None,
+        **kwargs: Unpack[_Kwargs12],
+    ) -> _tuple2[Any]: ...
+    @overload  # out=<given>
+    def __call__[OutT1: np.ndarray, OutT2: np.ndarray](
+        self,
+        x: _ArrayLikeFloat_co,
+        /,
+        out: tuple[OutT1, OutT2],
+        *,
+        dtype: npt.DTypeLike | None = None,
+        **kwargs: Unpack[_Kwargs12],
+    ) -> tuple[OutT1, OutT2]: ...
+    @overload  # out=<given>
+    def __call__[OutT](
+        self,
+        x: _CanUfuncCall1[OutT],
+        /,
+        out: object | None = None,
+        *,
+        dtype: npt.DTypeLike | None = None,
+        **kwargs: Unpack[_Kwargs12],
+    ) -> OutT: ...
+
+frexp: Final[_ufunc_12_frexp] = ...
+modf: Final[_ufunc_12_modf] = ...
+
+# ?bBhHiIlLqQefdgFDGOSUVT, ?bBhHiIlLqQefdgFDGOSUVT => ?O;  (also supports `mM` input)
+@type_check_only
+class _ufunc_21_logical[IdT: bool](_ufunc_21[IdT]):  # type: ignore[misc]
+    # TODO(@jorenham): shape-typing
+
+    @override
+    @overload  # 0d, 0d
+    def __call__(
+        self,
+        x1: _ScalarUnlikeObject,
+        x2: _ScalarUnlikeObject,
+        /,
+        *,
+        out: None = None,
+        dtype: _DTypeLikeBool | None = None,
+        **kwargs: Unpack[_Kwargs21],
+    ) -> np.bool: ...
+    @overload  # >0d, >=0d
+    def __call__(
+        self,
+        x1: np.ndarray[Any, np.dtype[_non_object] | np.dtypes.StringDType] | _NestedSequence[_ScalarUnlikeObject],
+        x2: _ArrayUnlikeObject,
+        /,
+        *,
+        out: EllipsisType | None = None,
+        dtype: _DTypeLikeBool | None = None,
+        **kwargs: Unpack[_Kwargs21],
+    ) -> npt.NDArray[np.bool]: ...
+    @overload  # >=0d, >0d
+    def __call__(
+        self,
+        x1: _ArrayUnlikeObject,
+        x2: np.ndarray[Any, np.dtype[_non_object] | np.dtypes.StringDType] | _NestedSequence[_ScalarUnlikeObject],
+        /,
+        *,
+        out: EllipsisType | None = None,
+        dtype: _DTypeLikeBool | None = None,
+        **kwargs: Unpack[_Kwargs21],
+    ) -> npt.NDArray[np.bool]: ...
+    @overload  # >0d object_, >=0d
+    def __call__(
+        self,
+        x1: npt.NDArray[np.object_],
+        x2: npt.ArrayLike,
+        /,
+        *,
+        out: EllipsisType | None = None,
+        dtype: _DTypeLikeObject | None = None,
+        **kwargs: Unpack[_Kwargs21],
+    ) -> npt.NDArray[np.object_]: ...
+    @overload  # >=0d, >0d object_
+    def __call__(
+        self,
+        x1: npt.ArrayLike,
+        x2: npt.NDArray[np.object_],
+        /,
+        *,
+        out: EllipsisType | None = None,
+        dtype: _DTypeLikeObject | None = None,
+        **kwargs: Unpack[_Kwargs21],
+    ) -> npt.NDArray[np.object_]: ...
+    @overload  # >=0d, >=0d, out=...
+    def __call__(
+        self,
+        x1: _ArrayUnlikeObject,
+        x2: _ArrayUnlikeObject,
+        /,
+        *,
+        out: EllipsisType,
+        dtype: _DTypeLikeBool | None = None,
+        **kwargs: Unpack[_Kwargs21],
+    ) -> npt.NDArray[np.bool]: ...
+    @overload  # out=<given>
+    def __call__[OutT: np.ndarray](
+        self,
+        x1: npt.ArrayLike,
+        x2: npt.ArrayLike,
+        /,
+        out: OutT,
+        *,
+        dtype: _DTypeLikeBool | _DTypeLikeObject | None = None,
+        **kwargs: Unpack[_Kwargs21],
+    ) -> OutT: ...
+    @overload  # x1.__array_ufunc__(self, "__call__", x1, x2, ...)
+    def __call__[OtherT, OutT](
+        self,
+        x1: _CanUfuncCall2L[OtherT, OutT],
+        x2: OtherT,
+        /,
+        *,
+        out: object | None = None,
+        dtype: npt.DTypeLike | None = None,
+        **kwargs: Unpack[_Kwargs21],
+    ) -> OutT: ...
+    @overload  # x2.__array_ufunc__(self, "__call__", x1, x2, ...)
+    def __call__[OtherT, OutT](
+        self,
+        x1: OtherT,
+        x2: _CanUfuncCall2R[OtherT, OutT],
+        /,
+        *,
+        out: object | None = None,
+        dtype: npt.DTypeLike | None = None,
+        **kwargs: Unpack[_Kwargs21],
+    ) -> OutT: ...
+    @overload  # +object, +object (overlaps with, well, everything...)
+    def __call__(
+        self,
+        x1: object,
+        x2: object,
+        /,
+        *,
+        out: None = None,
+        dtype: _DTypeLikeObject | None = None,
+        **kwargs: Unpack[_Kwargs21],
+    ) -> Any: ...
+
+    #
+    @override
+    @overload  # 0d, 0d
+    def outer(
+        self,
+        x1: _ScalarUnlikeObject,
+        x2: _ScalarUnlikeObject,
+        /,
+        *,
+        out: None = None,
+        dtype: _DTypeLikeBool | None = None,
+        **kwargs: Unpack[_Kwargs21],
+    ) -> np.bool: ...
+    @overload  # >0d, >=0d
+    def outer(
+        self,
+        x1: np.ndarray[Any, np.dtype[_non_object] | np.dtypes.StringDType] | _NestedSequence[_ScalarUnlikeObject],
+        x2: _ArrayUnlikeObject,
+        /,
+        *,
+        out: None = None,
+        dtype: _DTypeLikeBool | None = None,
+        **kwargs: Unpack[_Kwargs21],
+    ) -> npt.NDArray[np.bool]: ...
+    @overload  # >=0d, >0d
+    def outer(
+        self,
+        x1: _ArrayUnlikeObject,
+        x2: np.ndarray[Any, np.dtype[_non_object] | np.dtypes.StringDType] | _NestedSequence[_ScalarUnlikeObject],
+        /,
+        *,
+        out: EllipsisType | None = None,
+        dtype: _DTypeLikeBool | None = None,
+        **kwargs: Unpack[_Kwargs21],
+    ) -> npt.NDArray[np.bool]: ...
+    @overload  # >0d object, >=0d
+    def outer(
+        self,
+        x1: npt.NDArray[np.object_],
+        x2: npt.ArrayLike,
+        /,
+        *,
+        out: None = None,
+        dtype: _DTypeLikeObject | None = None,
+        **kwargs: Unpack[_Kwargs21],
+    ) -> npt.NDArray[np.object_]: ...
+    @overload  # >=0d, >0d object
+    def outer(
+        self,
+        x1: npt.ArrayLike,
+        x2: npt.NDArray[np.object_],
+        /,
+        *,
+        out: EllipsisType | None = None,
+        dtype: _DTypeLikeObject | None = None,
+        **kwargs: Unpack[_Kwargs21],
+    ) -> npt.NDArray[np.object_]: ...
+    @overload  # >=0d, >=0d, out=<given>
+    def outer[OutT: np.ndarray](
+        self,
+        x1: npt.ArrayLike,
+        x2: npt.ArrayLike,
+        /,
+        *,
+        out: OutT,
+        dtype: _DTypeLikeBool | _DTypeLikeObject | None = None,
+        **kwargs: Unpack[_Kwargs21],
+    ) -> OutT: ...
+    @overload  # >=0d, >=0d  (fallback)
+    def outer(
+        self,
+        x1: _ArrayUnlikeObject,
+        x2: _ArrayUnlikeObject,
+        /,
+        *,
+        out: EllipsisType | None = None,
+        dtype: _DTypeLikeBool | None = None,
+        **kwargs: Unpack[_Kwargs21],
+    ) -> npt.NDArray[np.bool] | Any: ...
+    @overload  # x1.__array_ufunc__(self, "outer", x1, x2, ...)
+    def outer[OtherT, OutT](
+        self,
+        x1: _CanUfuncOuterL[OtherT, OutT],
+        x2: OtherT,
+        /,
+        *,
+        out: object | None = None,
+        dtype: npt.DTypeLike | None = None,
+        **kwargs: Unpack[_Kwargs21],
+    ) -> OutT: ...
+    @overload  # x2.__array_ufunc__(self, "outer", x1, x2, ...)
+    def outer[OtherT, OutT](
+        self,
+        x1: OtherT,
+        x2: _CanUfuncOuterR[OtherT, OutT],
+        /,
+        *,
+        out: object | None = None,
+        dtype: npt.DTypeLike | None = None,
+        **kwargs: Unpack[_Kwargs21],
+    ) -> OutT: ...
+    @overload  # +object, +object (overlaps with everything...)
+    def outer(
+        self,
+        x1: object,
+        x2: object,
+        /,
+        *,
+        out: None = None,
+        dtype: _DTypeLikeObject | None = None,
+        **kwargs: Unpack[_Kwargs21],
+    ) -> Any: ...
+
+    #
+    @override
+    @overload
+    def at(self, a: np.ndarray, indices: _ArrayLikeInt, b: npt.ArrayLike, /) -> None: ...  # pyrefly:ignore[bad-override]
+    @overload
+    def at[OtherT, IxT, OutT](self, a: _CanUfuncAt2L[OtherT, IxT, OutT], indices: IxT, b: OtherT, /) -> OutT: ...
+    @overload
+    def at[OtherT, IxT, OutT](self, a: OtherT, indices: IxT, b: _CanUfuncAt2R[OtherT, IxT, OutT], /) -> OutT: ...
+
+    #
+    @override
+    @overload  # unknown shape, not object_
+    def reduce(  # pyrefly:ignore[bad-override]
+        self,
+        array: _ArrayUnlikeObject,
+        /,
+        *,
+        axis: int | tuple[int, ...] = 0,
+        dtype: _DTypeLikeBool | None = None,
+        out: None = None,
+        keepdims: Literal[False] = False,
+        initial: bool | np.bool = ...,
+        where: _ArrayLikeBool_co = True,
+    ) -> npt.NDArray[np.bool] | Any: ...
+    @overload  # unknown shape, not object_, axis=None
+    def reduce(
+        self,
+        array: _ArrayUnlikeObject,
+        /,
+        *,
+        axis: None,
+        dtype: _DTypeLikeBool | None = None,
+        out: None = None,
+        keepdims: Literal[False] = False,
+        initial: bool | np.bool = ...,
+        where: _ArrayLikeBool_co = True,
+    ) -> np.bool: ...
+    @overload  # unknown shape, not object_ keepdims=True
+    def reduce(
+        self,
+        array: _ArrayUnlikeObject,
+        /,
+        *,
+        axis: int | tuple[int, ...] | None = 0,
+        dtype: _DTypeLikeBool | None = None,
+        out: None = None,
+        keepdims: Literal[True],
+        initial: bool | np.bool = ...,
+        where: _ArrayLikeBool_co = True,
+    ) -> npt.NDArray[np.bool]: ...
+    @overload  # unknown shape, not object_, out=...
+    def reduce(
+        self,
+        array: _ArrayUnlikeObject,
+        /,
+        *,
+        axis: int | tuple[int, ...] | None = 0,
+        dtype: _DTypeLikeBool | None = None,
+        out: EllipsisType,
+        keepdims: bool = False,
+        initial: bool | np.bool = ...,
+        where: _ArrayLikeBool_co = True,
+    ) -> npt.NDArray[np.bool]: ...
+    @overload  # unknown shape, object_
+    def reduce(
+        self,
+        array: npt.NDArray[np.object_],
+        /,
+        *,
+        axis: int | tuple[int, ...] = 0,
+        dtype: _DTypeLikeObject | None = None,
+        out: None = None,
+        keepdims: Literal[False] = False,
+        initial: bool | np.bool = ...,
+        where: _ArrayLikeBool_co = True,
+    ) -> npt.NDArray[np.object_] | Any: ...
+    @overload  # unknown shape, object_, axis=None
+    def reduce(
+        self,
+        array: npt.NDArray[np.object_],
+        /,
+        *,
+        axis: None,
+        dtype: _DTypeLikeObject | None = None,
+        out: None = None,
+        keepdims: Literal[False] = False,
+        initial: bool | np.bool = ...,
+        where: _ArrayLikeBool_co = True,
+    ) -> Any: ...
+    @overload  # unknown shape, not object_ keepdims=True
+    def reduce(
+        self,
+        array: npt.NDArray[np.object_],
+        /,
+        *,
+        axis: int | tuple[int, ...] | None = 0,
+        dtype: _DTypeLikeObject | None = None,
+        out: None = None,
+        keepdims: Literal[True],
+        initial: bool | np.bool = ...,
+        where: _ArrayLikeBool_co = True,
+    ) -> npt.NDArray[np.object_]: ...
+    @overload  # unknown shape, object_, out=...
+    def reduce(
+        self,
+        array: npt.NDArray[np.object_],
+        /,
+        *,
+        axis: int | tuple[int, ...] | None = 0,
+        dtype: _DTypeLikeBool | None = None,
+        out: EllipsisType,
+        keepdims: bool = False,
+        initial: bool | np.bool = ...,
+        where: _ArrayLikeBool_co = True,
+    ) -> npt.NDArray[np.object_]: ...
+    @overload  # out=<given>
+    def reduce[OutT: np.ndarray](
+        self,
+        array: npt.ArrayLike,
+        /,
+        *,
+        axis: int | tuple[int, ...] | None = 0,
+        dtype: _DTypeLikeBool | _DTypeLikeObject | None = None,
+        out: OutT,
+        keepdims: bool = False,
+        initial: bool | np.bool = ...,
+        where: _ArrayLikeBool_co = True,
+    ) -> OutT: ...
+    @overload  # array.__array_ufunc__(self, "reduceat", array, ...)
+    def reduce[OutT](
+        self,
+        array: _CanUfuncReduce[OutT],
+        /,
+        *,
+        axis: int | tuple[int, ...] | None = 0,
+        dtype: npt.DTypeLike | None = None,
+        out: np.ndarray | EllipsisType | None = None,
+        keepdims: bool = False,
+        initial: bool | np.bool = ...,
+        where: _ArrayLikeBool_co = True,
+    ) -> OutT: ...
+
+    #
+    @override
+    @overload  # known shape
+    def reduceat[ShapeT: _Shape](  # pyrefly:ignore[bad-override]
+        self,
+        array: np.ndarray[ShapeT, np.dtype[_non_object] | np.dtypes.StringDType],
+        /,
+        indices: tuple[int, ...],
+        *,
+        axis: int = 0,
+        dtype: _DTypeLikeBool | None = None,
+        out: None = None,
+    ) -> _Array[ShapeT, np.bool]: ...
+    @overload  # known shape, object_
+    def reduceat[ShapeT: _Shape](  # pyrefly:ignore[bad-override]
+        self,
+        array: _Array[ShapeT, np.object_],
+        /,
+        indices: tuple[int, ...],
+        *,
+        axis: int = 0,
+        dtype: _DTypeLikeObject | None = None,
+        out: None = None,
+    ) -> _Array[ShapeT, np.object_]: ...
+    @overload  # unknown shape
+    def reduceat(
+        self,
+        array: _ArrayUnlikeObject,
+        /,
+        indices: tuple[int, ...],
+        *,
+        axis: int = 0,
+        dtype: _DTypeLikeBool | None = None,
+        out: None = None,
+    ) -> npt.NDArray[np.bool]: ...
+    @overload  # out=<given>
+    def reduceat[OutT: np.ndarray](
+        self,
+        array: npt.ArrayLike,
+        /,
+        indices: tuple[int, ...],
+        *,
+        axis: int = 0,
+        dtype: _DTypeLikeBool | _DTypeLikeObject | None = None,
+        out: OutT,
+    ) -> OutT: ...
+    @overload  # array.__array_ufunc__(self, "reduceat", array, ...)
+    def reduceat[IxT, OutT](
+        self,
+        array: _CanUfuncReduceAt[IxT, OutT],
+        /,
+        indices: IxT,
+        *,
+        axis: int = 0,
+        dtype: npt.DTypeLike | None = None,
+        out: np.ndarray | None = None,
+    ) -> OutT: ...
+
+    # TODO
+    @override
+    @overload  # known shape
+    def accumulate[ShapeT: _Shape](  # pyrefly:ignore[bad-override]
+        self,
+        array: np.ndarray[ShapeT, np.dtype[_non_object] | np.dtypes.StringDType],
+        /,
+        *,
+        axis: int = 0,
+        dtype: _DTypeLikeBool | None = None,
+        out: None = None,
+    ) -> _Array[ShapeT, np.bool]: ...
+    @overload  # known shape, OBJECT_
+    def accumulate[ShapeT: _Shape](
+        self,
+        array: _Array[ShapeT, np.object_],
+        /,
+        *,
+        axis: int = 0,
+        dtype: _DTypeLikeObject | None = None,
+        out: None = None,
+    ) -> _Array[ShapeT, np.object_]: ...
+    @overload  # unknown shape
+    def accumulate(
+        self,
+        array: _ArrayUnlikeObject,
+        /,
+        *,
+        axis: int = 0,
+        dtype: _DTypeLikeBool | None = None,
+        out: None = None,
+    ) -> npt.NDArray[np.bool]: ...
+    @overload  # out=<given>
+    def accumulate[OutT: np.ndarray](
+        self,
+        array: npt.ArrayLike,
+        /,
+        *,
+        axis: int = 0,
+        dtype: _DTypeLikeBool | _DTypeLikeObject | None = None,
+        out: OutT,
+    ) -> OutT: ...
+    @overload  # array.__array_ufunc__(self, "accumulate", array, ...)
+    def accumulate[OutT](
+        self,
+        array: _CanUfuncAccumulate[OutT],
+        /,
+        *,
+        axis: int = 0,
+        dtype: npt.DTypeLike | None = None,
+        out: np.ndarray | None = None,
+    ) -> OutT: ...
+
+# ?bBhHiIlLqQefdgFDGMmOSUT => ?O
+# NOTE: These theoretically also supports O => O but that's an unlikely usecase because
+# that'd require something incompatible with `bool` or `np.bool` to be returned from the
+# respective "rich" comparison dunder methods of the underlying python objects.
+# So for the sake of simplicity we assume that all `np.generic` are accepted and that
+# the output dtype is always `np.bool`.
+@type_check_only
+class _ufunc_21_cmp(_ufunc_21[None]):  # type: ignore[misc]
+    # TODO(@jorenham): shape-typing
+
+    @override
+    @overload  # 0d, 0d
+    def __call__(
+        self,
+        x1: _ScalarLike_co,
+        x2: _ScalarLike_co,
+        /,
+        *,
+        out: None = None,
+        dtype: _DTypeLikeBool | None = None,
+        **kwargs: Unpack[_Kwargs21],
+    ) -> np.bool: ...
+    @overload  # >0d, >=0d
+    def __call__(
+        self,
+        x1: np.ndarray | _NestedSequence[_ScalarLike_co],
+        x2: npt.ArrayLike,
+        /,
+        *,
+        out: EllipsisType | None = None,
+        dtype: _DTypeLikeBool | None = None,
+        **kwargs: Unpack[_Kwargs21],
+    ) -> npt.NDArray[np.bool]: ...
+    @overload  # >=0d, >0d
+    def __call__(
+        self,
+        x1: npt.ArrayLike,
+        x2: np.ndarray | _NestedSequence[_ScalarLike_co],
+        /,
+        *,
+        out: EllipsisType | None = None,
+        dtype: _DTypeLikeBool | None = None,
+        **kwargs: Unpack[_Kwargs21],
+    ) -> npt.NDArray[np.bool]: ...
+    @overload  # >=0d, >=0d, out=...
+    def __call__(
+        self,
+        x1: npt.ArrayLike,
+        x2: npt.ArrayLike,
+        /,
+        *,
+        out: EllipsisType,
+        dtype: _DTypeLikeBool | None = None,
+        **kwargs: Unpack[_Kwargs21],
+    ) -> npt.NDArray[np.bool]: ...
+    @overload  # out=<given>
+    def __call__[OutT: np.ndarray](
+        self,
+        x1: npt.ArrayLike,
+        x2: npt.ArrayLike,
+        /,
+        out: OutT,
+        *,
+        dtype: _DTypeLikeBool | None = None,
+        **kwargs: Unpack[_Kwargs21],
+    ) -> OutT: ...
+    @overload  # x1.__array_ufunc__(self, "__call__", x1, x2, ...)
+    def __call__[OtherT, OutT](
+        self,
+        x1: _CanUfuncCall2L[OtherT, OutT],
+        x2: OtherT,
+        /,
+        *,
+        out: object | None = None,
+        dtype: npt.DTypeLike | None = None,
+        **kwargs: Unpack[_Kwargs21],
+    ) -> OutT: ...
+    @overload  # x2.__array_ufunc__(self, "__call__", x1, x2, ...)
+    def __call__[OtherT, OutT](
+        self,
+        x1: OtherT,
+        x2: _CanUfuncCall2R[OtherT, OutT],
+        /,
+        *,
+        out: object | None = None,
+        dtype: npt.DTypeLike | None = None,
+        **kwargs: Unpack[_Kwargs21],
+    ) -> OutT: ...
+
+    #
+    @override
+    @overload  # 0d, 0d
+    def outer(
+        self,
+        x1: _ScalarLike_co,
+        x2: _ScalarLike_co,
+        /,
+        *,
+        out: None = None,
+        dtype: _DTypeLikeBool | None = None,
+        **kwargs: Unpack[_Kwargs21],
+    ) -> np.bool: ...
+    @overload  # >0d, >=0d
+    def outer(
+        self,
+        x1: np.ndarray | _NestedSequence[_ScalarLike_co],
+        x2: npt.ArrayLike,
+        /,
+        *,
+        out: None = None,
+        dtype: _DTypeLikeBool | None = None,
+        **kwargs: Unpack[_Kwargs21],
+    ) -> npt.NDArray[np.bool]: ...
+    @overload  # >=0d, >0d
+    def outer(
+        self,
+        x1: npt.ArrayLike,
+        x2: np.ndarray | _NestedSequence[_ScalarLike_co],
+        /,
+        *,
+        out: EllipsisType | None = None,
+        dtype: _DTypeLikeBool | None = None,
+        **kwargs: Unpack[_Kwargs21],
+    ) -> npt.NDArray[np.bool]: ...
+    @overload  # >=0d, >=0d, out=<given>
+    def outer[OutT: np.ndarray](
+        self,
+        x1: npt.ArrayLike,
+        x2: npt.ArrayLike,
+        /,
+        *,
+        out: OutT,
+        dtype: _DTypeLikeBool | None = None,
+        **kwargs: Unpack[_Kwargs21],
+    ) -> OutT: ...
+    @overload  # >=0d, >=0d  (fallback)
+    def outer(
+        self,
+        x1: npt.ArrayLike,
+        x2: npt.ArrayLike,
+        /,
+        *,
+        out: None = None,
+        dtype: _DTypeLikeBool | None = None,
+        **kwargs: Unpack[_Kwargs21],
+    ) -> npt.NDArray[np.bool] | Any: ...
+    @overload  # x1.__array_ufunc__(self, "outer", x1, x2, ...)
+    def outer[OtherT, OutT](
+        self,
+        x1: _CanUfuncOuterL[OtherT, OutT],
+        x2: OtherT,
+        /,
+        *,
+        out: object | None = None,
+        dtype: npt.DTypeLike | None = None,
+        **kwargs: Unpack[_Kwargs21],
+    ) -> OutT: ...
+    @overload  # x2.__array_ufunc__(self, "outer", x1, x2, ...)
+    def outer[OtherT, OutT](
+        self,
+        x1: OtherT,
+        x2: _CanUfuncOuterR[OtherT, OutT],
+        /,
+        *,
+        out: object | None = None,
+        dtype: npt.DTypeLike | None = None,
+        **kwargs: Unpack[_Kwargs21],
+    ) -> OutT: ...
+
+    #
+    @override
+    @overload
+    def at(self, a: np.ndarray, indices: _ArrayLikeInt, b: npt.ArrayLike, /) -> None: ...  # pyrefly:ignore[bad-override]
+    @overload
+    def at[OtherT, IxT, OutT](self, a: _CanUfuncAt2L[OtherT, IxT, OutT], indices: IxT, b: OtherT, /) -> OutT: ...
+    @overload
+    def at[OtherT, IxT, OutT](self, a: OtherT, indices: IxT, b: _CanUfuncAt2R[OtherT, IxT, OutT], /) -> OutT: ...
+
+    #
+    @override
+    @overload  # unknown shape
+    def reduce(  # pyrefly:ignore[bad-override]
+        self,
+        array: _ArrayLikeBool_co,
+        /,
+        *,
+        axis: int | tuple[int, ...] = 0,
+        dtype: _DTypeLikeBool | None = None,
+        out: None = None,
+        keepdims: Literal[False] = False,
+        initial: bool | np.bool = ...,
+        where: _ArrayLikeBool_co = True,
+    ) -> npt.NDArray[np.bool] | np.bool: ...
+    @overload  # unknown shape, axis=None
+    def reduce(
+        self,
+        array: _ArrayLikeBool_co,
+        /,
+        *,
+        axis: None,
+        dtype: _DTypeLikeBool | None = None,
+        out: None = None,
+        keepdims: Literal[False] = False,
+        initial: bool | np.bool = ...,
+        where: _ArrayLikeBool_co = True,
+    ) -> np.bool: ...
+    @overload  # unknown shape, keepdims=True
+    def reduce(
+        self,
+        array: _ArrayLikeBool_co,
+        /,
+        *,
+        axis: int | tuple[int, ...] | None = 0,
+        dtype: _DTypeLikeBool | None = None,
+        out: None = None,
+        keepdims: Literal[True],
+        initial: bool | np.bool = ...,
+        where: _ArrayLikeBool_co = True,
+    ) -> npt.NDArray[np.bool]: ...
+    @overload  # unknown shape, out=...
+    def reduce(
+        self,
+        array: _ArrayLikeBool_co,
+        /,
+        *,
+        axis: int | tuple[int, ...] | None = 0,
+        dtype: _DTypeLikeBool | None = None,
+        out: EllipsisType,
+        keepdims: bool = False,
+        initial: bool | np.bool = ...,
+        where: _ArrayLikeBool_co = True,
+    ) -> npt.NDArray[np.bool]: ...
+    @overload  # out=<given>
+    def reduce[OutT: np.ndarray](
+        self,
+        array: _ArrayLikeBool_co,
+        /,
+        *,
+        axis: int | tuple[int, ...] | None = 0,
+        dtype: _DTypeLikeBool | None = None,
+        out: OutT,
+        keepdims: bool = False,
+        initial: bool | np.bool = ...,
+        where: _ArrayLikeBool_co = True,
+    ) -> OutT: ...
+    @overload  # array.__array_ufunc__(self, "reduceat", array, ...)
+    def reduce[OutT](
+        self,
+        array: _CanUfuncReduce[OutT],
+        /,
+        *,
+        axis: int | tuple[int, ...] | None = 0,
+        dtype: npt.DTypeLike | None = None,
+        out: np.ndarray | EllipsisType | None = None,
+        keepdims: bool = False,
+        initial: bool | np.bool = ...,
+        where: _ArrayLikeBool_co = True,
+    ) -> OutT: ...
+
+    #
+    @override
+    @overload  # known shape
+    def reduceat[ShapeT: _Shape](  # pyrefly:ignore[bad-override]
+        self,
+        array: _Array[ShapeT, np.bool],
+        /,
+        indices: tuple[int, ...],
+        *,
+        axis: int = 0,
+        dtype: _DTypeLikeBool | None = None,
+        out: None = None,
+    ) -> _Array[ShapeT, np.bool]: ...
+    @overload  # unknown shape
+    def reduceat(
+        self,
+        array: _ArrayLikeBool_co,
+        /,
+        indices: tuple[int, ...],
+        *,
+        axis: int = 0,
+        dtype: _DTypeLikeBool | None = None,
+        out: None = None,
+    ) -> npt.NDArray[np.bool]: ...
+    @overload  # out=<given>
+    def reduceat[OutT: np.ndarray](
+        self,
+        array: _ArrayLikeBool_co,
+        /,
+        indices: tuple[int, ...],
+        *,
+        axis: int = 0,
+        dtype: _DTypeLikeBool | None = None,
+        out: OutT,
+    ) -> OutT: ...
+    @overload  # array.__array_ufunc__(self, "reduceat", array, ...)
+    def reduceat[IxT, OutT](
+        self,
+        array: _CanUfuncReduceAt[IxT, OutT],
+        /,
+        indices: IxT,
+        *,
+        axis: int = 0,
+        dtype: npt.DTypeLike | None = None,
+        out: np.ndarray | None = None,
+    ) -> OutT: ...
+
+    #
+    @override
+    @overload  # known shape
+    def accumulate[ShapeT: _Shape](  # pyrefly:ignore[bad-override]
+        self,
+        array: _Array[ShapeT, np.bool],
+        /,
+        *,
+        axis: int = 0,
+        dtype: _DTypeLikeBool | None = None,
+        out: None = None,
+    ) -> _Array[ShapeT, np.bool]: ...
+    @overload  # unknown shape
+    def accumulate(
+        self,
+        array: _ArrayLikeBool_co,
+        /,
+        *,
+        axis: int = 0,
+        dtype: _DTypeLikeBool | None = None,
+        out: None = None,
+    ) -> npt.NDArray[np.bool]: ...
+    @overload  # out=<given>
+    def accumulate[OutT: np.ndarray](
+        self,
+        array: _ArrayLikeBool_co,
+        /,
+        *,
+        axis: int = 0,
+        dtype: _DTypeLikeBool | None = None,
+        out: OutT,
+    ) -> OutT: ...
+    @overload  # array.__array_ufunc__(self, "accumulate", array, ...)
+    def accumulate[OutT](
+        self,
+        array: _CanUfuncAccumulate[OutT],
+        /,
+        *,
+        axis: int = 0,
+        dtype: npt.DTypeLike | None = None,
+        out: np.ndarray | None = None,
+    ) -> OutT: ...
+
+# efdg, il => efdg
+@type_check_only
+class _ufunc_21_ldexp(_ufunc_21[None]):  # type: ignore[misc]
+    # TODO(@jorenham): shape-typing
+
+    @override
+    @overload  # 0d T@floating, 0d
+    def __call__[ScalarT: np.floating](
+        self,
+        x1: ScalarT,
+        x2: _IntLike_co,
+        /,
+        *,
+        out: None = None,
+        dtype: None = None,
+        **kwargs: Unpack[_Kwargs21],
+    ) -> ScalarT: ...
+    @overload  # 0d float | +f64, 0d
+    def __call__(
+        self,
+        x1: float | _as_f64,
+        x2: _IntLike_co,
+        /,
+        *,
+        out: None = None,
+        dtype: None = None,
+        **kwargs: Unpack[_Kwargs21],
+    ) -> np.float64: ...
+    @overload  # 0d +f32, 0d
+    def __call__(
+        self,
+        x1: _as_f32,
+        x2: _IntLike_co,
+        /,
+        *,
+        out: None = None,
+        dtype: None = None,
+        **kwargs: Unpack[_Kwargs21],
+    ) -> np.float32: ...
+    @overload  # 0d +f16, 0d
+    def __call__(
+        self,
+        x1: _as_f16,
+        x2: _IntLike_co,
+        /,
+        *,
+        out: None = None,
+        dtype: None = None,
+        **kwargs: Unpack[_Kwargs21],
+    ) -> np.float16: ...
+    @overload  # >0d T@floating, >=0d
+    def __call__[ScalarT: np.floating](
+        self,
+        x1: npt.NDArray[ScalarT] | _NestedSequence[ScalarT],
+        x2: _ArrayLikeInt_co,
+        /,
+        *,
+        out: EllipsisType | None = None,
+        dtype: None = None,
+        **kwargs: Unpack[_Kwargs21],
+    ) -> npt.NDArray[ScalarT]: ...
+    @overload  # >0d +f64, >=0d
+    def __call__(
+        self,
+        x1: npt.NDArray[_as_f64] | _NestedSequence[float | _as_f64],
+        x2: _ArrayLikeInt_co,
+        /,
+        *,
+        out: EllipsisType | None = None,
+        dtype: None = None,
+        **kwargs: Unpack[_Kwargs21],
+    ) -> npt.NDArray[np.float64]: ...
+    @overload  # >0d +f32, >=0d
+    def __call__(
+        self,
+        x1: npt.NDArray[_as_f32] | _NestedSequence[_as_f32],
+        x2: _ArrayLikeInt_co,
+        /,
+        *,
+        out: EllipsisType | None = None,
+        dtype: None = None,
+        **kwargs: Unpack[_Kwargs21],
+    ) -> npt.NDArray[np.float32]: ...
+    @overload  # >0d +f16, >=0d
+    def __call__(
+        self,
+        x1: npt.NDArray[_as_f16] | _NestedSequence[_as_f16],
+        x2: _ArrayLikeInt_co,
+        /,
+        *,
+        out: EllipsisType | None = None,
+        dtype: None = None,
+        **kwargs: Unpack[_Kwargs21],
+    ) -> npt.NDArray[np.float16]: ...
+    @overload  # >=0d T@floating, >0d
+    def __call__[ScalarT: np.floating](
+        self,
+        x1: _ArrayLike[ScalarT],
+        x2: npt.NDArray[_to_integer] | _NestedSequence[_IntLike_co],
+        /,
+        *,
+        out: EllipsisType | None = None,
+        dtype: None = None,
+        **kwargs: Unpack[_Kwargs21],
+    ) -> npt.NDArray[ScalarT]: ...
+    @overload  # >=0d +f64, >0d
+    def __call__(
+        self,
+        x1: _DualArrayLike[np.dtype[_as_f64], float],
+        x2: npt.NDArray[_to_integer] | _NestedSequence[_IntLike_co],
+        /,
+        *,
+        out: EllipsisType | None = None,
+        dtype: None = None,
+        **kwargs: Unpack[_Kwargs21],
+    ) -> npt.NDArray[np.float64]: ...
+    @overload  # >=0d +f32, >0d
+    def __call__(
+        self,
+        x1: _ArrayLike[_as_f32],
+        x2: npt.NDArray[_to_integer] | _NestedSequence[_IntLike_co],
+        /,
+        *,
+        out: EllipsisType | None = None,
+        dtype: None = None,
+        **kwargs: Unpack[_Kwargs21],
+    ) -> npt.NDArray[np.float32]: ...
+    @overload  # >=0d +f32, >0d
+    def __call__(
+        self,
+        x1: _ArrayLike[_as_f16],
+        x2: npt.NDArray[_to_integer] | _NestedSequence[_IntLike_co],
+        /,
+        *,
+        out: EllipsisType | None = None,
+        dtype: None = None,
+        **kwargs: Unpack[_Kwargs21],
+    ) -> npt.NDArray[np.float16]: ...
+    @overload  # >=0d T@floating, >=0d, out=...
+    def __call__[ScalarT: np.floating](
+        self,
+        x1: _ArrayLike[ScalarT],
+        x2: _ArrayLikeInt_co,
+        /,
+        *,
+        out: EllipsisType,
+        dtype: None = None,
+        **kwargs: Unpack[_Kwargs21],
+    ) -> npt.NDArray[ScalarT]: ...
+    @overload  # >=0d +f64, >=0d, out=...
+    def __call__(
+        self,
+        x1: _DualArrayLike[np.dtype[_as_f64], float],
+        x2: _ArrayLikeInt_co,
+        /,
+        *,
+        out: EllipsisType,
+        dtype: None = None,
+        **kwargs: Unpack[_Kwargs21],
+    ) -> npt.NDArray[np.float64]: ...
+    @overload  # >=0d +f32, >=0d, out=...
+    def __call__(
+        self,
+        x1: _ArrayLike[_as_f32],
+        x2: _ArrayLikeInt_co,
+        /,
+        *,
+        out: EllipsisType,
+        dtype: None = None,
+        **kwargs: Unpack[_Kwargs21],
+    ) -> npt.NDArray[np.float32]: ...
+    @overload  # >=0d +f16, >=0d, out=...
+    def __call__(
+        self,
+        x1: _ArrayLike[_as_f16],
+        x2: _ArrayLikeInt_co,
+        /,
+        *,
+        out: EllipsisType,
+        dtype: None = None,
+        **kwargs: Unpack[_Kwargs21],
+    ) -> npt.NDArray[np.float16]: ...
+    @overload  # out=<given>
+    def __call__[OutT: np.ndarray](
+        self,
+        x1: _ArrayLikeFloat_co,
+        x2: _ArrayLikeInt_co,
+        /,
+        out: OutT,
+        *,
+        dtype: None = None,
+        **kwargs: Unpack[_Kwargs21],
+    ) -> OutT: ...
+    @overload  # x1.__array_ufunc__(self, "__call__", x1, x2, ...)
+    def __call__[OtherT, OutT](
+        self,
+        x1: _CanUfuncCall2L[OtherT, OutT],
+        x2: OtherT,
+        /,
+        *,
+        out: object | None = None,
+        dtype: npt.DTypeLike | None = None,
+        **kwargs: Unpack[_Kwargs21],
+    ) -> OutT: ...
+    @overload  # x2.__array_ufunc__(self, "__call__", x1, x2, ...)
+    def __call__[OtherT, OutT](
+        self,
+        x1: OtherT,
+        x2: _CanUfuncCall2R[OtherT, OutT],
+        /,
+        *,
+        out: object | None = None,
+        dtype: npt.DTypeLike | None = None,
+        **kwargs: Unpack[_Kwargs21],
+    ) -> OutT: ...
+
+    #
+    @override
+    @overload  # 0d T@floating, 0d
+    def outer[ScalarT: np.floating](  # pyrefly:ignore[bad-override]
+        self,
+        x1: ScalarT,
+        x2: _IntLike_co,
+        /,
+        *,
+        out: None = None,
+        dtype: None = None,
+        **kwargs: Unpack[_Kwargs21],
+    ) -> ScalarT: ...
+    @overload  # 0d float | +f64, 0d
+    def outer(
+        self,
+        x1: float | _as_f64,
+        x2: _IntLike_co,
+        /,
+        *,
+        out: None = None,
+        dtype: None = None,
+        **kwargs: Unpack[_Kwargs21],
+    ) -> np.float64: ...
+    @overload  # 0d +f32, 0d
+    def outer(
+        self,
+        x1: _as_f32,
+        x2: _IntLike_co,
+        /,
+        *,
+        out: None = None,
+        dtype: None = None,
+        **kwargs: Unpack[_Kwargs21],
+    ) -> np.float32: ...
+    @overload  # 0d +f16, 0d
+    def outer(
+        self,
+        x1: _as_f16,
+        x2: _IntLike_co,
+        /,
+        *,
+        out: None = None,
+        dtype: None = None,
+        **kwargs: Unpack[_Kwargs21],
+    ) -> np.float16: ...
+    @overload  # >0d T@floating, >=0d
+    def outer[ScalarT: np.floating](
+        self,
+        x1: npt.NDArray[ScalarT] | _NestedSequence[ScalarT],
+        x2: _ArrayLikeInt_co,
+        /,
+        *,
+        out: EllipsisType | None = None,
+        dtype: None = None,
+        **kwargs: Unpack[_Kwargs21],
+    ) -> npt.NDArray[ScalarT]: ...
+    @overload  # >0d +f64, >=0d
+    def outer(
+        self,
+        x1: npt.NDArray[_as_f64] | _NestedSequence[float | _as_f64],
+        x2: _ArrayLikeInt_co,
+        /,
+        *,
+        out: EllipsisType | None = None,
+        dtype: None = None,
+        **kwargs: Unpack[_Kwargs21],
+    ) -> npt.NDArray[np.float64]: ...
+    @overload  # >0d +f32, >=0d
+    def outer(
+        self,
+        x1: npt.NDArray[_as_f32] | _NestedSequence[_as_f32],
+        x2: _ArrayLikeInt_co,
+        /,
+        *,
+        out: EllipsisType | None = None,
+        dtype: None = None,
+        **kwargs: Unpack[_Kwargs21],
+    ) -> npt.NDArray[np.float32]: ...
+    @overload  # >0d +f16, >=0d
+    def outer(
+        self,
+        x1: npt.NDArray[_as_f16] | _NestedSequence[_as_f16],
+        x2: _ArrayLikeInt_co,
+        /,
+        *,
+        out: EllipsisType | None = None,
+        dtype: None = None,
+        **kwargs: Unpack[_Kwargs21],
+    ) -> npt.NDArray[np.float16]: ...
+    @overload  # >=0d T@floating, >0d
+    def outer[ScalarT: np.floating](
+        self,
+        x1: _ArrayLike[ScalarT],
+        x2: npt.NDArray[_to_integer] | _NestedSequence[_IntLike_co],
+        /,
+        *,
+        out: EllipsisType | None = None,
+        dtype: None = None,
+        **kwargs: Unpack[_Kwargs21],
+    ) -> npt.NDArray[ScalarT]: ...
+    @overload  # >=0d +f64, >0d
+    def outer(
+        self,
+        x1: _DualArrayLike[np.dtype[_as_f64], float],
+        x2: npt.NDArray[_to_integer] | _NestedSequence[_IntLike_co],
+        /,
+        *,
+        out: EllipsisType | None = None,
+        dtype: None = None,
+        **kwargs: Unpack[_Kwargs21],
+    ) -> npt.NDArray[np.float64]: ...
+    @overload  # >=0d +f32, >0d
+    def outer(
+        self,
+        x1: _ArrayLike[_as_f32],
+        x2: npt.NDArray[_to_integer] | _NestedSequence[_IntLike_co],
+        /,
+        *,
+        out: EllipsisType | None = None,
+        dtype: None = None,
+        **kwargs: Unpack[_Kwargs21],
+    ) -> npt.NDArray[np.float32]: ...
+    @overload  # >=0d +f16, >0d
+    def outer(
+        self,
+        x1: _ArrayLike[_as_f16],
+        x2: npt.NDArray[_to_integer] | _NestedSequence[_IntLike_co],
+        /,
+        *,
+        out: EllipsisType | None = None,
+        dtype: None = None,
+        **kwargs: Unpack[_Kwargs21],
+    ) -> npt.NDArray[np.float16]: ...
+    @overload  # >=0d T@floating, >=0d, out=...
+    def outer[ScalarT: np.floating](
+        self,
+        x1: _ArrayLike[ScalarT],
+        x2: _ArrayLikeInt_co,
+        /,
+        *,
+        out: EllipsisType,
+        dtype: None = None,
+        **kwargs: Unpack[_Kwargs21],
+    ) -> npt.NDArray[ScalarT]: ...
+    @overload  # >=0d +f64, >=0d, out=...
+    def outer(
+        self,
+        x1: _DualArrayLike[np.dtype[_as_f64], float],
+        x2: _ArrayLikeInt_co,
+        /,
+        *,
+        out: EllipsisType,
+        dtype: None = None,
+        **kwargs: Unpack[_Kwargs21],
+    ) -> npt.NDArray[np.float64]: ...
+    @overload  # >=0d +f32, >=0d, out=...
+    def outer(
+        self,
+        x1: _ArrayLike[_as_f32],
+        x2: _ArrayLikeInt_co,
+        /,
+        *,
+        out: EllipsisType,
+        dtype: None = None,
+        **kwargs: Unpack[_Kwargs21],
+    ) -> npt.NDArray[np.float32]: ...
+    @overload  # >=0d +f16, >=0d, out=...
+    def outer(
+        self,
+        x1: _ArrayLike[_as_f16],
+        x2: _ArrayLikeInt_co,
+        /,
+        *,
+        out: EllipsisType,
+        dtype: None = None,
+        **kwargs: Unpack[_Kwargs21],
+    ) -> npt.NDArray[np.float16]: ...
+    @overload  # out=<given>
+    def outer[OutT: np.ndarray](
+        self,
+        x1: _ArrayLikeFloat_co,
+        x2: _ArrayLikeInt_co,
+        /,
+        out: OutT,
+        *,
+        dtype: None = None,
+        **kwargs: Unpack[_Kwargs21],
+    ) -> OutT: ...
+    @overload  # x1.__array_ufunc__(self, "outer", x1, x2, ...)
+    def outer[OtherT, OutT](
+        self,
+        x1: _CanUfuncCall2L[OtherT, OutT],
+        x2: OtherT,
+        /,
+        *,
+        out: object | None = None,
+        dtype: npt.DTypeLike | None = None,
+        **kwargs: Unpack[_Kwargs21],
+    ) -> OutT: ...
+    @overload  # x2.__array_ufunc__(self, "outer", x1, x2, ...)
+    def outer[OtherT, OutT](
+        self,
+        x1: OtherT,
+        x2: _CanUfuncCall2R[OtherT, OutT],
+        /,
+        *,
+        out: object | None = None,
+        dtype: npt.DTypeLike | None = None,
+        **kwargs: Unpack[_Kwargs21],
+    ) -> OutT: ...
+
+    #
+    @override
+    @overload
+    def at(self, a: npt.NDArray[_to_floating], indices: _ArrayLikeInt, b: _ArrayLikeInt_co, /) -> None: ...  # pyrefly:ignore[bad-override]
+    @overload
+    def at[OtherT, IxT, OutT](self, a: _CanUfuncAt2L[OtherT, IxT, OutT], indices: IxT, b: OtherT, /) -> OutT: ...
+    @overload
+    def at[OtherT, IxT, OutT](self, a: OtherT, indices: IxT, b: _CanUfuncAt2R[OtherT, IxT, OutT], /) -> OutT: ...
+
+    #
+    @override
+    @overload  # unknown shape, +f64
+    def reduce(  # pyrefly:ignore[bad-override]
+        self,
+        array: _DualArrayLike[np.dtype[_as_f64], float],
+        /,
+        *,
+        axis: int | tuple[int, ...] = 0,
+        dtype: None = None,
+        out: None = None,
+        keepdims: Literal[False] = False,
+        initial: bool | np.bool = ...,
+        where: _ArrayLikeBool_co = True,
+    ) -> npt.NDArray[np.float64] | np.float64: ...
+    @overload  # unknown shape, +f64, axis=None
+    def reduce(
+        self,
+        array: _DualArrayLike[np.dtype[_as_f64], float],
+        /,
+        *,
+        axis: None,
+        dtype: None = None,
+        out: None = None,
+        keepdims: Literal[False] = False,
+        initial: bool | np.bool = ...,
+        where: _ArrayLikeBool_co = True,
+    ) -> np.float64: ...
+    @overload  # unknown shape, +f64, keepdims=True
+    def reduce(
+        self,
+        array: _DualArrayLike[np.dtype[_as_f64], float],
+        /,
+        *,
+        axis: int | tuple[int, ...] | None = 0,
+        dtype: None = None,
+        out: None = None,
+        keepdims: Literal[True],
+        initial: bool | np.bool = ...,
+        where: _ArrayLikeBool_co = True,
+    ) -> npt.NDArray[np.float64]: ...
+    @overload  # unknown shape, +f64, out=...
+    def reduce(
+        self,
+        array: _DualArrayLike[np.dtype[_as_f64], float],
+        /,
+        *,
+        axis: int | tuple[int, ...] | None = 0,
+        dtype: None = None,
+        out: EllipsisType,
+        keepdims: bool = False,
+        initial: bool | np.bool = ...,
+        where: _ArrayLikeBool_co = True,
+    ) -> npt.NDArray[np.float64]: ...
+    @overload  # unknown shape, +f32
+    def reduce(
+        self,
+        array: _ArrayLike[_as_f32],
+        /,
+        *,
+        axis: int | tuple[int, ...] = 0,
+        dtype: None = None,
+        out: None = None,
+        keepdims: Literal[False] = False,
+        initial: bool | np.bool = ...,
+        where: _ArrayLikeBool_co = True,
+    ) -> npt.NDArray[np.float32] | np.float32: ...
+    @overload  # unknown shape, +f32, axis=None
+    def reduce(
+        self,
+        array: _ArrayLike[_as_f32],
+        /,
+        *,
+        axis: None,
+        dtype: None = None,
+        out: None = None,
+        keepdims: Literal[False] = False,
+        initial: bool | np.bool = ...,
+        where: _ArrayLikeBool_co = True,
+    ) -> np.float32: ...
+    @overload  # unknown shape, +f32, keepdims=True
+    def reduce(
+        self,
+        array: _ArrayLike[_as_f32],
+        /,
+        *,
+        axis: int | tuple[int, ...] | None = 0,
+        dtype: None = None,
+        out: None = None,
+        keepdims: Literal[True],
+        initial: bool | np.bool = ...,
+        where: _ArrayLikeBool_co = True,
+    ) -> npt.NDArray[np.float32]: ...
+    @overload  # unknown shape, +f32, out=...
+    def reduce(
+        self,
+        array: _ArrayLike[_as_f32],
+        /,
+        *,
+        axis: int | tuple[int, ...] | None = 0,
+        dtype: None = None,
+        out: EllipsisType,
+        keepdims: bool = False,
+        initial: bool | np.bool = ...,
+        where: _ArrayLikeBool_co = True,
+    ) -> npt.NDArray[np.float32]: ...
+    @overload  # unknown shape, +f16
+    def reduce(
+        self,
+        array: _ArrayLike[_as_f16],
+        /,
+        *,
+        axis: int | tuple[int, ...] = 0,
+        dtype: None = None,
+        out: None = None,
+        keepdims: Literal[False] = False,
+        initial: bool | np.bool = ...,
+        where: _ArrayLikeBool_co = True,
+    ) -> npt.NDArray[np.float16] | np.float16: ...
+    @overload  # unknown shape, +f16, axis=None
+    def reduce(
+        self,
+        array: _ArrayLike[_as_f16],
+        /,
+        *,
+        axis: None,
+        dtype: None = None,
+        out: None = None,
+        keepdims: Literal[False] = False,
+        initial: bool | np.bool = ...,
+        where: _ArrayLikeBool_co = True,
+    ) -> np.float16: ...
+    @overload  # unknown shape, +f16, keepdims=True
+    def reduce(
+        self,
+        array: _ArrayLike[_as_f16],
+        /,
+        *,
+        axis: int | tuple[int, ...] | None = 0,
+        dtype: None = None,
+        out: None = None,
+        keepdims: Literal[True],
+        initial: bool | np.bool = ...,
+        where: _ArrayLikeBool_co = True,
+    ) -> npt.NDArray[np.float16]: ...
+    @overload  # unknown shape, +f16, out=...
+    def reduce(
+        self,
+        array: _ArrayLike[_as_f16],
+        /,
+        *,
+        axis: int | tuple[int, ...] | None = 0,
+        dtype: None = None,
+        out: EllipsisType,
+        keepdims: bool = False,
+        initial: bool | np.bool = ...,
+        where: _ArrayLikeBool_co = True,
+    ) -> npt.NDArray[np.float16]: ...
+    @overload  # out=<given>
+    def reduce[OutT: np.ndarray](
+        self,
+        array: _ArrayLikeInt,
+        /,
+        *,
+        axis: int | tuple[int, ...] | None = 0,
+        dtype: None = None,
+        out: OutT,
+        keepdims: bool = False,
+        initial: bool | np.bool = ...,
+        where: _ArrayLikeBool_co = True,
+    ) -> OutT: ...
+    @overload  # array.__array_ufunc__(self, "reduce", array, ...)
+    def reduce[OutT](
+        self,
+        array: _CanUfuncReduce[OutT],
+        /,
+        *,
+        axis: int | tuple[int, ...] | None = 0,
+        dtype: npt.DTypeLike | None = None,
+        out: np.ndarray | EllipsisType | None = None,
+        keepdims: bool = False,
+        initial: bool | np.bool = ...,
+        where: _ArrayLikeBool_co = True,
+    ) -> OutT: ...
+
+    @override
+    def reduceat(self, array: Never, /, indices: Never) -> Never: ...  # pyrefly:ignore[bad-override]
+    @override
+    def accumulate(self, array: Never, /) -> Never: ...  # pyrefly:ignore[bad-override]
+
+logical_and: Final[_ufunc_21_logical[Literal[True]]] = ...
+logical_or: Final[_ufunc_21_logical[Literal[False]]] = ...
+logical_xor: Final[_ufunc_21_logical[Literal[False]]] = ...
+
+equal: Final[_ufunc_21_cmp] = ...
+greater: Final[_ufunc_21_cmp] = ...
+greater_equal: Final[_ufunc_21_cmp] = ...
+less: Final[_ufunc_21_cmp] = ...
+less_equal: Final[_ufunc_21_cmp] = ...
+not_equal: Final[_ufunc_21_cmp] = ...
+
+ldexp: Final[_ufunc_21_ldexp] = ...
 
 ###
 # re-exports from `_core._multiarray_umath` that are used by `_core._ufunc_config`
