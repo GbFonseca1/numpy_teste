@@ -65,7 +65,24 @@ typedef struct PyArrayMethodObject_tag {
     PyArrayMethod_TranslateLoopDescriptors *translate_loop_descrs;
     /* Chunk reserved for use by the legacy fallback arraymethod */
     char legacy_initial[sizeof(npy_clongdouble)];  /* initial value storage */
+    /*
+     * Optional dedicated reduction loop (NPY_METH_get_reduction_loop), used
+     * by `ufunc.reduce` instead of `get_strided_loop` when set.  Required
+     * for `nout > 1` since the forward loop's arity cannot be used as the
+     * reduction's loop which requires an (nout+1)->nout signature.
+     */
+    PyArrayMethod_GetLoop *get_reduction_loop;
 } PyArrayMethodObject;
+
+
+/* Returns the loop `ufunc.reduce` should use: the dedicated reduction loop
+ * if the method registered one, otherwise the forward `get_strided_loop`
+ * (only valid when nout == 1). */
+static inline PyArrayMethod_GetLoop *
+reduction_get_loop_func(PyArrayMethodObject *meth)
+{
+    return meth->get_reduction_loop != NULL ? meth->get_reduction_loop : meth->get_strided_loop;
+}
 
 
 /*
@@ -109,6 +126,15 @@ PyArrayMethod_GetMaskedStridedLoop(
         NpyAuxData **out_transferdata,
         NPY_ARRAYMETHOD_FLAGS *flags);
 
+
+NPY_NO_EXPORT int
+PyArrayMethod_GetMaskedReductionLoop(
+        PyArrayMethod_Context *context,
+        int aligned,
+        npy_intp *fixed_strides,
+        PyArrayMethod_StridedLoop **out_loop,
+        NpyAuxData **out_transferdata,
+        NPY_ARRAYMETHOD_FLAGS *flags);
 
 
 NPY_NO_EXPORT PyObject *
